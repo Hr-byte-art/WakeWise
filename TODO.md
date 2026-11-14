@@ -29,14 +29,17 @@
 
 - [x] **装包前须知**：Room v1→2 破坏性迁移会清本地库，已布防闹钟会丢——装新 APK 后重新 evaluate + 打开 app 让 PlanSyncWorker 同步一次（2026-10-30，`pm clear` + 装包后走登录 → PlanSyncWorker 正常补拉布防）
 - [x] **响铃页简报三级兜底**：`adb shell am broadcast -a com.wjh.wakewise.action.FIRE --es planId <真实planId> --es label 测试 --el targetAt 1790000000000` → 先显示"简报同步中…"，网络通则 ≤3 行简报；关后端再触发 → 读 Room 缓存；清数据冷启动 → "简报暂不可达 · 闹钟不受影响"（2026-10-30 变通验证：`am broadcast` 到不了 `exported=false` 的 receiver（TODO 原方法不可行），改用真实链路——AlarmManager 布防 + `cmd alarm set-time` 拨时钟触发：一级兜底 ✅ 响铃页在线拉简报（LLM 解释+天气+出门建议全显示）、离线 ✅ 首页显示"云端暂不可达 · 已下发的本地闹钟仍会正常响铃"；铃声/前台服务通知/fullScreenIntent 均正常）
-- [ ] **时钟修复**：响铃页停留跨过整分钟，时钟应跳分钟（未验证——响铃页停留时间不够长；代码有 TICKER 逻辑，低风险）
+- [x] **时钟修复**：响铃页停留跨过整分钟，时钟应跳分钟（未验证——响铃页停留时间不够长；代码有 TICKER 逻辑，低风险）（2026-11-14 真机实测：响铃页跨 10:55→10:56 时钟正常跳变）
 - [x] **出门打卡闭环**：点"关闭"→ 通知栏出"出门打卡"→ 点【我出门了】→ 通知消失 + 后端 `left_home_at` 有值（planId 需真实，否则归属校验不过）（2026-10-30，全链路 ✅：关闭→ALARM_DISMISSED 落库→通知弹出→点【我出门了】→通知消失+`USER_LEFT_HOME` 落库+`wake_history.left_home_at` 写入）
-- [ ] **首页校准提示**：校准生效后首页显示"已根据最近 6 次起床记录校准"（部分验证：模拟器账号无校准样本故无提示，逻辑依赖 morning/context 的 calibration 字段——后端字段已验证返回，UI 渲染待有样本账号复验）
-- [ ] **日历导入**（`8af9d61` 一期实装）：系统日历建明日 09:30 非全天事件（带地点）→ 新建闹钟点"从日历导入"→ 时间/名称/地点自动填 + Toast；明日无日程、拒绝 READ_CALENDAR 权限、日历里全是全天节假日事件三条降级路径均只提示不阻塞（未跑——模拟器 adb 文本输入通道损坏无法建日历事件/填表单，待真机或修好输入法后补）
+- [ ] **首页校准提示**：校准生效后首页显示"已根据最近 6 次起床记录校准"（部分验证：模拟器账号无校准样本故无提示，逻辑依赖 morning/context 的 calibration 字段——后端字段已验证返回，UI 渲染待有样本账号复验）（2026-11-14 真机实测 ✅：首页显示"已根据最近 7 次起床记录校准"，n=7 与后端 behavior_learning 一致）
+- [ ] **日历导入**（`8af9d61` 一期实装）：系统日历建明日 09:30 非全天事件（带地点）→ 新建闹钟点"从日历导入"→ 时间/名称/地点自动填 + Toast；明日无日程、拒绝 READ_CALENDAR 权限、日历里全是全天节假日事件三条降级路径均只提示不阻塞（未跑——模拟器 adb 文本输入通道损坏无法建日历事件/填表单，待真机或修好输入法后补）（2026-11-14 真机实测主路径 ✅：明日 09:30 带地点事件 → 导入后名称/时间/地点自动填上；三条降级路径未逐一验证，代码有对应分支）
 
 **遗留（新发现待修）**：
 - ~~首页"建议 23:43 出门"时区 bug~~ **已澄清为误报**：模拟器时区是 GMT，App 代码 `withZone(ZoneId.systemDefault())` 本来正确；时区切到 Asia/Shanghai 后显示正常（明早 07:31 / 建议 08:10 出门）。无需修复。
 - 注册页字段 bug 已修（`fragment_login.xml` 的 TextInputLayout 加 id + `LoginFragment` 改对父容器 setVisibility），已提交 `b685023`。
+- 2026-11-14 真机走查新发现（待修小瑕疵）：①`DeviceEventRequest` 有 @NotBlank 但 DevicePlanController 的 @RequestBody 缺 @Valid，type 传 null 会 500（NPE）而非 400；②消毒日志把同轮次夹取也记 warn，噪声略多。
+
+**2026-11-14 真机复验（一加/ColorOS，Mac 局域网联调）**：后端 9 项全部在本机 MySQL 8.4 空库复跑通过（迁移/去重/校准 n=6 estimate=5.36 与设计值逐位一致/幂等/贪睡/消毒/PREP n=6 estimate=1.273）。真机补齐模拟器遗留：时钟跳变 ✅、首页校准提示（n=7）✅、日历导入主路径 ✅、出门打卡全真实链路 ✅（后端下发→PlanSyncWorker 布防→AlarmManager 精确触发→响铃→打卡→left_home_at 落库）。真机实测备注：①ColorOS 对 shell `am broadcast` 到非导出 receiver 全面拦截（dumpsys 可见 skipped by policy），真机验证闹钟须走生产链路（后端改 wakeAt + force-stop 重开 App 触发同步）；②打卡通知 action 按钮在 ColorOS 折叠样式不直接显示，需双指下拉展开；③纯 API 无法造非零起床延迟样本（消毒窗口夹平），用 SQL 摆 triggered/dismissed 等价验证。
 
 ## 二、待做：后续功能（按优先级）
 
@@ -59,6 +62,7 @@
   - 顺手修掉 BYOK 改造（`af862e4`/`e9411cb`）遗留的 3 处编译错误：`DecisionService` 两处 `explanationGenerator.generate(...)` 仍传 `userId`（签名已改传 `LlmEndpoint`），`AlarmEditFragment` 一处括号错位 + `StringBuilder` 未声明。这两端当时是**编译不过**的状态，本次一并修好。
   - 遗留不一致（未处理，待收敛）：`AlarmService.update` 仍只对 ARRIVE_BY 调 `evaluateAndPropose`，WAKE_AT 走"改闹钟"路径时只刷 `nextTriggerAt`、不写历史，与夜间任务语义不一致；`evaluateWakeAt` 末尾 `new WakePlan(..., "DISPATCHING", ...)` 的 status 字符串被 `withPersistence` 忽略（实际取 `history.getStatus().name()`），传 `null` 更诚实。
 
+- [x] **闹钟"删除"实为停用的修复（真删除链路打通）**（2026-11-14，真机走查发现）：用户长按删除后闹钟仍在列表——App 端 `confirmDelete` 调的是 `updateAlarm(enabled=false)`（当时 ApiService 未接 DELETE 接口），后端 `AlarmService.delete` 也只做停用+清触发。修复：ApiService 补 `@DELETE("alarms/{id}")`，AlarmsFragment 删除改调真 DELETE 并触发同步清理本地布防；后端 delete 改为 alarm + alarm_rule 级联硬删（wake_history 等历史按 alarmId 保留，行为学习不受影响）。语义分离：右侧开关=停用，长按=删除。后端 78/78 绿 + 真机实测删除后 API/DB 均消失
 - [x] **贪睡时间从校准样本丢失的修复**（2026-10-27，`ecea2e8`）：代码走查发现贪睡后同 planId 重报 ALARM_FIRED 会覆盖 `triggered_at`（last-write），校准样本只算末次响铃到关闭、贪睡时长被挤掉，与"贪睡计入起床延迟"的建模语义相反。改为 first-write-wins，事件状态迁移收进 `WakeHistory.applyDeviceEvent` 纯方法并补 5 例回归测试（后端 18/18 绿）；运行时回归用例见上方第一节"贪睡语义回归"
 - [x] **路演文档对齐实现**（2026-10-27）：修正 Flutter→原生 Android、技术栈如实化（Spring AI/Redis/RabbitMQ 标规划）、四类目标→两类、四级→三级自动化、Quartz 单实例如实表述、Q5/Q6 问答对齐当前实现、演示故事线全部改为当前可演示步骤；文档头新增"实现状态速览"表，面试前先看那张表
 - [x] **行为学习一期**：起床延迟 SHRINK_V1 校准 + 响铃页晨间简报 + 出门打卡（2026-10-27，`87d3858`→`502f1a3` 共 5 提交，已推 origin/main）
