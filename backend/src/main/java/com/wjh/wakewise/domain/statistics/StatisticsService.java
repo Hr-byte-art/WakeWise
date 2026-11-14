@@ -1,5 +1,6 @@
 package com.wjh.wakewise.domain.statistics;
 
+import com.wjh.wakewise.domain.decision.DecisionEngine;
 import com.wjh.wakewise.domain.decision.DecisionHistory;
 import com.wjh.wakewise.domain.decision.DecisionService;
 import com.wjh.wakewise.domain.history.WakeHistory;
@@ -56,7 +57,8 @@ public class StatisticsService {
                 .entrySet().stream()
                 .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
                 .limit(3)
-                .map(Map.Entry::getKey)
+                // 该字段直接给客户端展示，输出中文标签；未登记的 code 显示原文兜底
+                .map(e -> DecisionEngine.REASON_LABELS.getOrDefault(e.getKey(), e.getKey()))
                 .toList();
 
         return new WeeklyStatsView(round2(onTimeRate), (int) (success + late), round2(averageAdjustment),

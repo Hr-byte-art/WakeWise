@@ -30,6 +30,14 @@ public class DecisionEngine {
 
     public static final String MODEL_VERSION = "QUANTILE_V1";
 
+    /** reasonCode → 中文展示标签（单一事实源，与 compute 尾部的编码逻辑对应）；未登记的 code 显示原文兜底。 */
+    public static final Map<String, String> REASON_LABELS = Map.of(
+            "KEEP_BASELINE", "保持原计划",
+            "ADVANCE_CAPPED", "提前量已达上限",
+            "WEATHER_TRAIL_INCREASE", "天气风险增加",
+            "RISK_QUANTILE_MARGIN", "迟到风险余量",
+            "SLEEP_PRESERVED", "保留睡眠");
+
     public static final double WAKE_LATENCY_P50_MIN = 4.0;
     public static final double WAKE_LATENCY_P90_MIN = 8.0;
 
