@@ -62,6 +62,7 @@
     <string name="delete_alarm_message">确定停用「%1$s」吗？历史记录会保留。</string>
     <string name="delete">删除</string>
     <string name="cancel">取消</string>
+    <string name="confirm">确定</string>
     <string name="new_alarm_title">新建晨间目标</string>
 
     <!-- 预览对话框 -->
@@ -116,6 +117,12 @@
     <string name="me_risk_sleep_first">优先睡眠</string>
     <string name="me_automation">自动化等级：%1$s</string>
     <string name="me_back">返回</string>
+    <string name="me_home_locate">定位当前位置</string>
+    <string name="me_home_locating">正在定位…</string>
+    <string name="me_home_locate_confirm">要将当前位置设为家的位置吗？</string>
+    <string name="me_home_locate_saved">已保存定位点，通勤估算将从这里出发</string>
+    <string name="me_location_denied">未授权定位，可手动输入地址</string>
+    <string name="me_location_failed">定位失败，可手动输入地址</string>
 
     <!-- 设置（BYOK 外部服务凭据） -->
     <string name="settings_entry">外部服务与凭据（BYOK）</string>

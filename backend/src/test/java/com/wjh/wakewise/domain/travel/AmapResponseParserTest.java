@@ -39,6 +39,23 @@ class AmapResponseParserTest {
     }
 
     @Test
+    void regeocodeExtractsFormattedAddress() {
+        var root = json("""
+                {"status":"1","info":"OK","regeocode":{
+                  "formatted_address":"北京市朝阳区望京街道阜通东大街6号"}}
+                """);
+        assertThat(AmapResponseParser.extractRegeocode(root)).contains("北京市朝阳区望京街道阜通东大街6号");
+    }
+
+    @Test
+    void regeocodeEmptyOrFailedReturnsEmpty() {
+        assertThat(AmapResponseParser.extractRegeocode(
+                json("{\"status\":\"0\",\"info\":\"INVALID_USER_KEY\",\"regeocode\":{}}"))).isEmpty();
+        assertThat(AmapResponseParser.extractRegeocode(json("{\"status\":\"1\",\"regeocode\":{}}"))).isEmpty();
+        assertThat(AmapResponseParser.extractRegeocode(null)).isEmpty();
+    }
+
+    @Test
     void walkingAndDrivingReadPathsDuration() {
         var walking = json("{\"status\":\"1\",\"route\":{\"origin\":\"0,0\",\"paths\":[{\"distance\":1500,\"duration\":1080}]}}");
         assertThat(AmapResponseParser.extractPathsDuration(walking)).contains(1080);

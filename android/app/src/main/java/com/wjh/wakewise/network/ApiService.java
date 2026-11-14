@@ -17,6 +17,7 @@ import com.wjh.wakewise.network.Dtos.ToggleAlarmRequest;
 import com.wjh.wakewise.network.Dtos.PreviewPlanDto;
 import com.wjh.wakewise.network.Dtos.PreviewRequest;
 import com.wjh.wakewise.network.Dtos.UpdateCredentialRequest;
+import com.wjh.wakewise.network.Dtos.HomeLocationRequest;
 import com.wjh.wakewise.network.Dtos.UpdateProfileRequest;
 import com.wjh.wakewise.network.Dtos.UserProfile;
 import com.wjh.wakewise.network.Dtos.WeeklyStatsDto;
@@ -42,6 +43,9 @@ public interface ApiService {
 
     @PATCH("auth/me")
     Call<ApiEnvelope<UserProfile>> updateProfile(@Body UpdateProfileRequest request);
+
+    @PATCH("auth/me/home-location")
+    Call<ApiEnvelope<UserProfile>> updateHomeLocation(@Body HomeLocationRequest request);
 
     @GET("auth/me")
     Call<ApiEnvelope<UserProfile>> me();

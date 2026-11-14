@@ -41,4 +41,12 @@ public class AuthController {
         return ApiResponse.ok(userService.updateHomeAddress(AuthContext.currentUserId(),
                 request == null ? null : request.homeAddress()));
     }
+
+    /** 定位选点设置常驻地址：坐标直接落库，服务端逆地理补展示文本（best-effort）。 */
+    @PatchMapping("/me/home-location")
+    public ApiResponse<AuthDtos.UserProfile> updateHomeLocation(
+            @Valid @RequestBody AuthDtos.HomeLocationRequest request) {
+        return ApiResponse.ok(userService.updateHomeLocation(AuthContext.currentUserId(),
+                request.longitude(), request.latitude()));
+    }
 }

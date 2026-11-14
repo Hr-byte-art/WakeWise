@@ -70,6 +70,17 @@ public final class Dtos {
         }
     }
 
+    /** 定位选点：坐标直接落库（事实），逆地理地址由服务端补充（展示）。 */
+    public static class HomeLocationRequest {
+        public double longitude;
+        public double latitude;
+
+        public HomeLocationRequest(double longitude, double latitude) {
+            this.longitude = longitude;
+            this.latitude = latitude;
+        }
+    }
+
     // ---------------- 闹钟 ----------------
 
     public static class RuleInput {

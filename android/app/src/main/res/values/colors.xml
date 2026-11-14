@@ -5,6 +5,7 @@
     <color name="surface_light">#FFFFFF</color>
     <color name="background_light">#F4F6FB</color>
     <color name="text_primary">#1A1D29</color>
+    <color name="me_panel_background">#E8F5E9</color>
     <color name="ring_background">#10131C</color>
     <color name="ring_accent">#FFB020</color>
     <color name="ring_brief_text">#DEFFFFFF</color>

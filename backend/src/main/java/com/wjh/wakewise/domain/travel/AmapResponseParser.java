@@ -25,6 +25,16 @@ public final class AmapResponseParser {
                 ? Optional.empty() : Optional.of(location.asText());
     }
 
+    /** 逆地理编码：取 regeocode.formatted_address（结构化地址文本）。 */
+    public static Optional<String> extractRegeocode(JsonNode root) {
+        if (root == null || !"1".equals(root.path("status").asText())) {
+            return Optional.empty();
+        }
+        JsonNode address = root.path("regeocode").path("formatted_address");
+        return address.isMissingNode() || address.asText().isBlank()
+                ? Optional.empty() : Optional.of(address.asText());
+    }
+
     /** v3 步行/驾车：route.paths[0].duration（秒）。 */
     public static Optional<Integer> extractPathsDuration(JsonNode root) {
         if (root == null || !"1".equals(root.path("status").asText())) {

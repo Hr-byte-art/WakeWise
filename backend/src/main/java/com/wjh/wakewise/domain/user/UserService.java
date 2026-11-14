@@ -92,4 +92,27 @@ public class UserService {
         user.setHomeLat(location == null ? null : location[1]);
         return AuthDtos.UserProfile.from(user);
     }
+
+    /**
+     * 定位选点设置常驻地址：坐标是事实、文本是展示——定位到的坐标直接无损落库，
+     * 不走"坐标→文本→再地理编码"的有损往返（文本编码偶发失败会丢掉已知好坐标）。
+     * 逆地理 best-effort 出结构化地址存 homeAddress；失败保留原地址，
+     * 无原地址时写坐标占位文本。逆地理任何失败不影响坐标落库。
+     */
+    @Transactional
+    public AuthDtos.UserProfile updateHomeLocation(String userId, BigDecimal longitude, BigDecimal latitude) {
+        UserAccount user = requireUser(userId);
+        user.setHomeLng(longitude);
+        user.setHomeLat(latitude);
+        String lngLat = longitude.stripTrailingZeros().toPlainString() + ","
+                + latitude.stripTrailingZeros().toPlainString();
+        String resolved = amapClient.reGeocode(lngLat, credentialService.amapFor(userId).key())
+                .orElse(null);
+        if (resolved != null && !resolved.isBlank()) {
+            user.setHomeAddress(resolved);
+        } else if (user.getHomeAddress() == null || user.getHomeAddress().isBlank()) {
+            user.setHomeAddress("经纬度定位(" + lngLat + ")");
+        }
+        return AuthDtos.UserProfile.from(user);
+    }
 }

@@ -28,6 +28,7 @@ public class AmapClient {
     private static final Logger log = LoggerFactory.getLogger(AmapClient.class);
 
     private static final String GEOCODE_URL = "https://restapi.amap.com/v3/geocode/geo";
+    private static final String REGEOCODE_URL = "https://restapi.amap.com/v3/geocode/regeo";
     private static final String DIRECTION_V3_URL = "https://restapi.amap.com/v3/direction/";
     private static final String BICYCLING_V4_URL = "https://restapi.amap.com/v4/direction/bicycling";
 
@@ -55,6 +56,25 @@ public class AmapClient {
             return AmapResponseParser.extractGeocode(restClient.get().uri(uri).retrieve().body(JsonNode.class));
         } catch (Exception e) {
             log.warn("Amap geocode failed for {}: {}", address, e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /** "lng,lat" → 结构化地址文本（逆地理编码）；key 空白（凭据未启用）或失败返回 empty。 */
+    public Optional<String> reGeocode(String lngLat, String key) {
+        if (key == null || key.isBlank() || lngLat == null || lngLat.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            URI uri = UriComponentsBuilder.fromHttpUrl(REGEOCODE_URL)
+                    .queryParam("key", key)
+                    .queryParam("location", lngLat.trim())
+                    .build()
+                    .encode()
+                    .toUri();
+            return AmapResponseParser.extractRegeocode(restClient.get().uri(uri).retrieve().body(JsonNode.class));
+        } catch (Exception e) {
+            log.warn("Amap regeocode failed for {}: {}", lngLat, e.getMessage());
             return Optional.empty();
         }
     }
