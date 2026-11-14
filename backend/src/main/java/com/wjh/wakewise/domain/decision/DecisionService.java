@@ -391,11 +391,16 @@ public class DecisionService {
         // occurredAt 消毒：客户端时钟不可信，夹进 [计划创建-1min, now+2min]；空/非法兜底 now 绝不拒收
         OccurredAtSanitizer.Result sanitized = OccurredAtSanitizer.sanitize(request.occurredAt(),
                 history.getCreatedAt(), Instant.now(), eventMaxFutureSkew, eventPastMargin);
-        if (sanitized.fellBackToNow() || sanitized.clampedToFloor() || sanitized.clampedToCeiling()) {
+        // 兜底（非法时刻）与未来夹取（时钟过快）值得 warn 留痕；仅 floor 夹取（早于计划创建，
+        // outbox 补发/同轮次事件的常态）降为 debug，避免刷屏淹没真正的异常
+        if (sanitized.fellBackToNow() || sanitized.clampedToCeiling()) {
             log.warn("Device event time sanitized: planId={}, type={}, raw={}, result={}, fellBackToNow={}, "
                             + "clampedToFloor={}, clampedToCeiling={}",
                     request.planId(), request.type(), request.occurredAt(), sanitized.sanitized(),
                     sanitized.fellBackToNow(), sanitized.clampedToFloor(), sanitized.clampedToCeiling());
+        } else if (sanitized.clampedToFloor()) {
+            log.debug("Device event time clamped to floor: planId={}, type={}, raw={}, result={}",
+                    request.planId(), request.type(), request.occurredAt(), sanitized.sanitized());
         }
         Instant occurredAt = sanitized.sanitized();
         // 字段级幂等的状态迁移收在 WakeHistory.applyDeviceEvent（纯方法可单测）：

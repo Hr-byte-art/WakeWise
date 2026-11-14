@@ -3,6 +3,7 @@ package com.wjh.wakewise.domain.decision;
 import com.wjh.wakewise.common.ApiResponse;
 import com.wjh.wakewise.common.AuthContext;
 import com.wjh.wakewise.domain.behavior.BehaviorLearningService;
+import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,7 +42,7 @@ public class DevicePlanController {
     }
 
     @PostMapping("/device-events")
-    public ApiResponse<Void> recordEvent(@RequestBody DecisionDtos.DeviceEventRequest request) {
+    public ApiResponse<Void> recordEvent(@Valid @RequestBody DecisionDtos.DeviceEventRequest request) {
         String userId = AuthContext.currentUserId();
         decisionService.recordDeviceEvent(userId, request);
         // 关闭事件落库后重算起床延迟校准；出门事件落库后重算准备时长校准。

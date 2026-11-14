@@ -37,7 +37,7 @@
 **遗留（新发现待修）**：
 - ~~首页"建议 23:43 出门"时区 bug~~ **已澄清为误报**：模拟器时区是 GMT，App 代码 `withZone(ZoneId.systemDefault())` 本来正确；时区切到 Asia/Shanghai 后显示正常（明早 07:31 / 建议 08:10 出门）。无需修复。
 - 注册页字段 bug 已修（`fragment_login.xml` 的 TextInputLayout 加 id + `LoginFragment` 改对父容器 setVisibility），已提交 `b685023`。
-- 2026-11-14 真机走查新发现（待修小瑕疵）：①`DeviceEventRequest` 有 @NotBlank 但 DevicePlanController 的 @RequestBody 缺 @Valid，type 传 null 会 500（NPE）而非 400；②消毒日志把同轮次夹取也记 warn，噪声略多。
+- ~~2026-11-14 真机走查新发现（待修小瑕疵）~~ **两项均已修**：①`DeviceEventRequest` 缺 @Valid（type 传 null 500）→ 补 @Valid 后返回 400 VALIDATION_FAILED；②消毒日志降噪 → 兜底（fellBackToNow）与未来夹取（clampedToCeiling）保留 warn，floor 夹取（outbox 补发常态）降为 debug。运行时行为均已实测验证，78/78 绿。
 
 **2026-11-14 真机复验（一加/ColorOS，Mac 局域网联调）**：后端 9 项全部在本机 MySQL 8.4 空库复跑通过（迁移/去重/校准 n=6 estimate=5.36 与设计值逐位一致/幂等/贪睡/消毒/PREP n=6 estimate=1.273）。真机补齐模拟器遗留：时钟跳变 ✅、首页校准提示（n=7）✅、日历导入主路径 ✅、出门打卡全真实链路 ✅（后端下发→PlanSyncWorker 布防→AlarmManager 精确触发→响铃→打卡→left_home_at 落库）。真机实测备注：①ColorOS 对 shell `am broadcast` 到非导出 receiver 全面拦截（dumpsys 可见 skipped by policy），真机验证闹钟须走生产链路（后端改 wakeAt + force-stop 重开 App 触发同步）；②打卡通知 action 按钮在 ColorOS 折叠样式不直接显示，需双指下拉展开；③纯 API 无法造非零起床延迟样本（消毒窗口夹平），用 SQL 摆 triggered/dismissed 等价验证。
 
