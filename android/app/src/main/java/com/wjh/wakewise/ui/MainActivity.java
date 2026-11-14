@@ -36,7 +36,14 @@ public class MainActivity extends AppCompatActivity {
         binding.bottomNav.setOnItemSelectedListener(item -> {
             int id = item.getItemId();
             if (id == R.id.nav_home) {
-                show(new HomeFragment());
+                // 已在首页容器时只翻回首页页（负一屏可能停留），否则重建
+                Fragment current = getSupportFragmentManager()
+                        .findFragmentById(R.id.fragment_container);
+                if (current instanceof HomePagerFragment pager) {
+                    pager.showHomePage();
+                } else {
+                    show(new HomePagerFragment());
+                }
                 return true;
             } else if (id == R.id.nav_alarms) {
                 show(new AlarmsFragment());
@@ -58,7 +65,7 @@ public class MainActivity extends AppCompatActivity {
     public void showMain() {
         binding.bottomNav.setVisibility(android.view.View.VISIBLE);
         PlanSyncWorker.enqueue(this);
-        show(new HomeFragment());
+        show(new HomePagerFragment());
     }
 
     public void showLogin() {

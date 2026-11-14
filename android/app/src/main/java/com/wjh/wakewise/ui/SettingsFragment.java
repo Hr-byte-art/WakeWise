@@ -9,6 +9,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
+import androidx.activity.OnBackPressedCallback;
 
 import com.wjh.wakewise.R;
 import com.wjh.wakewise.common.Async;
@@ -36,6 +37,11 @@ public class SettingsFragment extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
                              @Nullable Bundle savedInstanceState) {
         binding = FragmentSettingsBinding.inflate(inflater, container, false);
+        binding.btnBack.setOnClickListener(v -> {
+            if (getActivity() instanceof MainActivity main) {
+                main.showMain();
+            }
+        });
         binding.btnAmapSave.setOnClickListener(v -> saveAmap());
         binding.btnLlmSave.setOnClickListener(v -> saveLlm());
         binding.btnAmapClear.setOnClickListener(v -> putService("AMAP",
@@ -46,6 +52,16 @@ public class SettingsFragment extends Fragment {
                 new UpdateCredentialRequest(null, null, null, true), R.string.settings_saved));
         binding.btnLlmDisable.setOnClickListener(v -> putService("LLM",
                 new UpdateCredentialRequest(null, null, null, true), R.string.settings_saved));
+        // 本页经 replace() 进入无 backstack，系统返回键默认会直接退出 App——拦截回主界面
+        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(),
+                new OnBackPressedCallback(true) {
+                    @Override
+                    public void handleOnBackPressed() {
+                        if (getActivity() instanceof MainActivity main) {
+                            main.showMain();
+                        }
+                    }
+                });
         return binding.getRoot();
     }
 
