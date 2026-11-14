@@ -25,6 +25,7 @@ import java.util.List;
 
 import retrofit2.Call;
 import retrofit2.http.Body;
+import retrofit2.http.DELETE;
 import retrofit2.http.GET;
 import retrofit2.http.PATCH;
 import retrofit2.http.POST;
@@ -56,6 +57,9 @@ public interface ApiService {
 
     @POST("alarms/{id}/preview")
     Call<ApiEnvelope<PreviewPlanDto>> previewAlarm(@Path("id") String alarmId, @Body PreviewRequest request);
+
+    @DELETE("alarms/{id}")
+    Call<ApiEnvelope<Void>> deleteAlarm(@Path("id") String alarmId);
 
     @GET("morning/context")
     Call<ApiEnvelope<MorningContextDto>> morningContext();

@@ -168,10 +168,10 @@ public class AlarmsFragment extends Fragment {
                     .setPositiveButton(R.string.delete, (dialog, which) -> {
                         Async.run(() -> {
                             try {
-                                // 逻辑删除：停用并清空下一次触发
-                                ApiClient.api(requireContext())
-                                        .updateAlarm(alarm.id, new ToggleAlarmRequest(alarm.version, false))
-                                        .execute();
+                                // 真删除：调后端 DELETE（停用走右侧开关，语义分离）
+                                ApiClient.api(requireContext()).deleteAlarm(alarm.id).execute();
+                                // 同步清掉本地已布防的闹钟，避免删除后端侧仍响铃
+                                PlanSyncWorker.enqueue(requireContext());
                             } catch (Exception ignored) {
                             }
                             Async.main(this::loadReload);

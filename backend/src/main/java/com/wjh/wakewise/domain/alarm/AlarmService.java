@@ -136,8 +136,10 @@ public class AlarmService {
     @Transactional
     public void delete(String userId, String alarmId) {
         Alarm alarm = requireOwned(userId, alarmId);
-        alarm.setEnabled(false);
-        alarm.setNextTriggerAt(null);
+        // 真删除：闹钟与规则级联移除；wake_history 等历史数据按 alarmId 保留，行为学习不受影响。
+        // 停用走 PATCH enabled=false（App 列表右侧开关），与删除语义分离。
+        ruleRepository.findByAlarmId(alarmId).ifPresent(ruleRepository::delete);
+        alarmRepository.delete(alarm);
         decisionService.supersedePendingForAlarm(alarmId);
     }
 
