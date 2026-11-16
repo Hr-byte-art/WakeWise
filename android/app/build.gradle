@@ -48,4 +48,10 @@ dependencies {
     implementation 'com.squareup.retrofit2:retrofit:2.11.0'
     implementation 'com.squareup.retrofit2:converter-gson:2.11.0'
     implementation 'com.squareup.okhttp3:logging-interceptor:4.12.0'
+
+    // 免服务器单机版：core 纯逻辑层依赖（ULID 与后端 Ids 同源）
+    implementation 'com.github.f4b6a3:ulid-creator:5.2.3'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.assertj:assertj-core:3.26.3'
 }
