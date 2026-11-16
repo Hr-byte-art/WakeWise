@@ -1,0 +1,86 @@
+package com.wjh.wakewise.core.weather;
+
+import org.junit.Test;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * 晨间窗口聚合测试（自 backend WeatherService 聚合逻辑补的行为断言）：
+ * 05:00-10:00 窗口过滤、阈值分级、全缺测降级。
+ */
+public class MorningWeatherAggregatorTest {
+
+    private OpenMeteoClient.HourlyForecast forecast(List<String> time, List<Double> temps,
+                                                     List<Integer> probs, List<Double> mm,
+                                                     List<Integer> codes) {
+        return new OpenMeteoClient.HourlyForecast(time, temps, probs, mm, codes);
+    }
+
+    @Test
+    public void aggregatesOnlyMorningWindowHours() {
+        // 04:00 在窗外、05:00-09:00 在窗内、10:00 起在窗外
+        OpenMeteoClient.HourlyForecast hourly = forecast(
+                List.of("2026-11-17T04:00", "2026-11-17T05:00", "2026-11-17T09:00", "2026-11-17T10:00"),
+                List.of(-1.0, 2.0, 6.0, 100.0),
+                List.of(100, 40, 20, 100),
+                List.of(9.9, 0.6, 0.2, 9.9),
+                List.of(99, 61, 2, 99));
+
+        Optional<MorningWeatherAggregator.Snapshot> snapshot = MorningWeatherAggregator.aggregate(hourly);
+
+        assertThat(snapshot).isPresent();
+        // 均温只含 2.0/6.0；降水概率取窗内最大 40；雨量只加窗内 0.6+0.2；code 取窗内最大 61
+        assertThat(snapshot.get().temperatureC()).isEqualTo(4.0);
+        assertThat(snapshot.get().precipProbability()).isEqualTo(0.4);
+        assertThat(snapshot.get().precipMm()).isEqualTo(0.8);
+        assertThat(snapshot.get().weatherCode()).isEqualTo(61);
+        assertThat(snapshot.get().alertLevel()).isNull();
+    }
+
+    @Test
+    public void thunderstormCodeSetsWarningAlert() {
+        OpenMeteoClient.HourlyForecast hourly = forecast(
+                List.of("2026-11-17T07:00"), List.of(20.0), List.of(70), List.of(6.0), List.of(95));
+        Optional<MorningWeatherAggregator.Snapshot> snapshot = MorningWeatherAggregator.aggregate(hourly);
+
+        assertThat(snapshot).isPresent();
+        assertThat(snapshot.get().alertLevel()).isEqualTo("WARNING");
+    }
+
+    @Test
+    public void noWindowHoursReturnsEmpty() {
+        OpenMeteoClient.HourlyForecast hourly = forecast(
+                List.of("2026-11-17T03:00", "2026-11-17T23:00"),
+                List.of(1.0, 2.0), List.of(50, 50), List.of(1.0, 1.0), List.of(1, 1));
+        assertThat(MorningWeatherAggregator.aggregate(hourly)).isEmpty();
+    }
+
+    @Test
+    public void toRiskMapsThresholdLevels() {
+        // 降水概率 70%/雨量 6.0 → HEAVY
+        MorningWeatherAggregator.Snapshot heavy = new MorningWeatherAggregator.Snapshot(20, 0.70, 6.0, 95, "WARNING");
+        assertThat(MorningWeatherAggregator.toRisk(heavy).level()).isEqualTo(WeatherRisk.LEVEL_HEAVY);
+        // 40%/1.5mm → MODERATE
+        MorningWeatherAggregator.Snapshot moderate = new MorningWeatherAggregator.Snapshot(20, 0.40, 1.5, 61, null);
+        assertThat(MorningWeatherAggregator.toRisk(moderate).level()).isEqualTo(WeatherRisk.LEVEL_MODERATE);
+        // 10%/0.3mm → LIGHT
+        MorningWeatherAggregator.Snapshot light = new MorningWeatherAggregator.Snapshot(20, 0.10, 0.3, 2, null);
+        assertThat(MorningWeatherAggregator.toRisk(light).level()).isEqualTo(WeatherRisk.LEVEL_LIGHT);
+        // 无降水 → NONE
+        MorningWeatherAggregator.Snapshot none = new MorningWeatherAggregator.Snapshot(20, 0.0, 0.0, 0, null);
+        assertThat(MorningWeatherAggregator.toRisk(none).level()).isEqualTo(WeatherRisk.LEVEL_NONE);
+
+        WeatherRisk risk = MorningWeatherAggregator.toRisk(moderate);
+        assertThat(risk.available()).isTrue();
+        assertThat(risk.qualityScore()).isEqualTo(0.95);
+    }
+
+    @Test
+    public void nullSnapshotDegradesToUnavailable() {
+        WeatherRisk risk = MorningWeatherAggregator.toRisk(null);
+        assertThat(risk.available()).isFalse();
+    }
+}
