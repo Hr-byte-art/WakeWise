@@ -1,0 +1,578 @@
+package com.wjh.wakewise.domain;
+
+import com.wjh.wakewise.core.ai.LlmEndpoint;
+import com.wjh.wakewise.core.ai.TemplateExplanationGenerator;
+import com.wjh.wakewise.core.decision.DecisionEngine;
+import com.wjh.wakewise.core.decision.WakePlan;
+import com.wjh.wakewise.core.history.WakeHistory;
+import com.wjh.wakewise.core.model.Alarm;
+import com.wjh.wakewise.core.model.AlarmRule;
+import com.wjh.wakewise.core.model.UserProfile;
+import com.wjh.wakewise.core.travel.TravelTime;
+import com.wjh.wakewise.core.weather.WeatherRisk;
+import org.junit.Test;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * 离线决策编排器测试：手写内存 Store 替身（接口即测试缝，不引 Mockito），
+ * 锚定后端 DecisionService/BehaviorLearningService 的核心行为语义——
+ * 状态机流转、幂等、去重、自动执行门槛、校准链路。
+ */
+public class OfflineDecisionOrchestratorTest {
+
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+    /** 固定时钟：2026-11-16 周一 20:00 CST（夜间任务前评估场景）。 */
+    private static final Instant NOW = Instant.parse("2026-11-16T12:00:00Z");
+    /** 目标 2026-11-17 周二 08:45 CST。 */
+    private static final Instant TARGET = Instant.parse("2026-11-17T00:45:00Z");
+
+    /** 可变时钟：先回拨创建计划（模拟夜间已评估），再推进到事件时刻（真实时序：计划在先、事件在后）。 */
+    private static class SettableClock implements OfflineDecisionOrchestrator.Clock {
+        Instant now = NOW;
+
+        @Override
+        public Instant now() {
+            return now;
+        }
+    }
+
+    private final MemoryStore store = new MemoryStore();
+    private final RecordingNotifier notifier = new RecordingNotifier();
+    private final SettableClock clock = new SettableClock();
+    private final OfflineDecisionOrchestrator orchestrator = new OfflineDecisionOrchestrator(
+            store,
+            (user, date, zone) -> new WeatherRisk(true, WeatherRisk.LEVEL_NONE, 0.02, 0, 26, 0, null, 0.95),
+            (user, alarm, key) -> TravelTime.unavailable(),
+            new OfflineDecisionOrchestrator.ByokSource() {
+                @Override
+                public LlmEndpoint llmEndpoint() {
+                    return LlmEndpoint.of(null, null, null);
+                }
+
+                @Override
+                public String amapKey() {
+                    return null;
+                }
+            },
+            new DecisionEngine(5, 8, 3),
+            new TemplateExplanationGenerator(),
+            notifier,
+            clock);
+
+    // ------------------------------------------------------------------ 夹具
+
+    private Alarm arriveByAlarm() {
+        Alarm alarm = new Alarm();
+        alarm.setId("alarm-1");
+        alarm.setTargetType(Alarm.AlarmType.ARRIVE_BY);
+        alarm.setTravelMode(Alarm.TravelMode.TRANSIT);
+        alarm.setDestinationLabel("公司");
+        alarm.setTargetLocalTime(java.time.LocalTime.of(8, 45));
+        alarm.setRecurrence("MO,TU,WE,TH,FR");
+        alarm.setEnabled(true);
+        return alarm;
+    }
+
+    private UserProfile user() {
+        UserProfile user = new UserProfile();
+        user.setRiskPreference(UserProfile.RiskPreference.BALANCED);
+        user.setTimezone("Asia/Shanghai");
+        return user;
+    }
+
+    private void saveRule(Alarm alarm, int automationLevel) {
+        AlarmRule rule = new AlarmRule();
+        rule.setId("rule-1");
+        rule.setAlarmId(alarm.getId());
+        rule.setPrepDurationMin(30);
+        rule.setCommuteMinutes(40);
+        rule.setAutomationLevel(automationLevel);
+        store.rules.put(alarm.getId(), rule);
+    }
+
+    // ------------------------------------------------------------------ 评估与状态机
+
+    @Test
+    public void proposeThenConfirmThenAckWalksStateMachine() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+
+        WakePlan plan = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN");
+
+        // 低自动化级别 + 提前量在门槛内 → PROPOSED 待确认
+        assertThat(plan.status()).isEqualTo("PROPOSED");
+        assertThat(plan.targetArrivalAt()).isEqualTo(TARGET);
+        assertThat(plan.deltaMinutes()).isNegative();
+        assertThat(plan.explanation()).isNotBlank();
+        assertThat(notifier.awaitingConfirmations).hasSize(1);
+
+        String planId = plan.planId();
+        assertThat(orchestrator.confirm(planId).status()).isEqualTo("DISPATCHING");
+        // 幂等：重复确认不抛不翻
+        assertThat(orchestrator.confirm(planId).status()).isEqualTo("DISPATCHING");
+        assertThat(orchestrator.ack(planId).status()).isEqualTo("ARMED");
+        // 幂等 ACK
+        assertThat(orchestrator.ack(planId).status()).isEqualTo("ARMED");
+        // ACK 后同闹钟 nextTriggerAt 刷新为推荐时刻
+        assertThat(store.nextTriggerByAlarm.get("alarm-1")).isEqualTo(plan.recommendedWakeAt());
+    }
+
+    @Test
+    public void highAutomationConfidentNegativeDeltaAutoArms() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 2); // 自动化级别 ≥ 2
+
+        WakePlan plan = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN");
+
+        // 置信度 0.65+0.30×0.95≈0.94 ≥ 0.70、delta<0、提前量 30 内 → 自动 DISPATCHING
+        assertThat(plan.status()).isEqualTo("DISPATCHING");
+        assertThat(plan.requiresConfirmation()).isFalse();
+        assertThat(notifier.autoAdjustments).hasSize(1);
+        assertThat(notifier.awaitingConfirmations).isEmpty();
+    }
+
+    @Test
+    public void disabledAlarmReturnsNull() {
+        Alarm alarm = arriveByAlarm();
+        alarm.setEnabled(false);
+        assertThat(orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN")).isNull();
+        assertThat(store.plans).isEmpty();
+    }
+
+    @Test
+    public void reProposeSupersedesStaleProposedPlan() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        WakePlan first = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN");
+
+        WakePlan second = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN");
+
+        assertThat(store.plans.get(first.planId()).status()).isEqualTo("SUPERSEDED");
+        assertThat(store.plans.get(second.planId()).status()).isEqualTo("PROPOSED");
+        // 后端语义：同一目标日的旧 PROPOSED 才作废；其余状态不动
+        assertThat(store.plans.values().stream()
+                .filter(p -> "SUPERSEDED".equals(p.status())).count()).isEqualTo(1);
+    }
+
+    @Test
+    public void ackSupersedesSiblingPlansOfSameAlarm() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String first = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+        orchestrator.confirm(first);
+        String second = orchestrator.evaluateAndPropose(alarm, user(), "MANUAL").planId();
+        orchestrator.confirm(second);
+
+        orchestrator.ack(second);
+
+        // first 处于 DISPATCHING，被后落地的 second 顶替
+        assertThat(store.plans.get(first).status()).isEqualTo("SUPERSEDED");
+        assertThat(store.plans.get(second).status()).isEqualTo("ARMED");
+    }
+
+    // ------------------------------------------------------------------ WAKE_AT 与预览
+
+    @Test
+    public void wakeAtAlarmDispatchesDirectlyAtBaseline() {
+        Alarm alarm = new Alarm();
+        alarm.setId("alarm-2");
+        alarm.setTargetType(Alarm.AlarmType.WAKE_AT);
+        alarm.setBaselineTime(java.time.LocalTime.of(7, 0));
+        alarm.setRecurrence("MO,TU,WE,TH,FR");
+        alarm.setEnabled(true);
+
+        WakePlan plan = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN");
+
+        // 周二 07:00 CST = 2026-11-16T23:00Z（NOW 是周一 20:00 CST，次日即周二）
+        assertThat(plan.recommendedWakeAt()).isEqualTo(Instant.parse("2026-11-16T23:00:00Z"));
+        assertThat(plan.deltaMinutes()).isZero();
+        assertThat(plan.reasonCode()).isEqualTo("KEEP_BASELINE");
+        assertThat(plan.status()).isEqualTo("DISPATCHING"); // 固定时间无需确认
+        assertThat(store.nextTriggerByAlarm.get("alarm-2")).isEqualTo(plan.recommendedWakeAt());
+    }
+
+    @Test
+    public void previewDoesNotPersist() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+
+        WakePlan plan = orchestrator.preview(alarm, user(), null);
+
+        assertThat(plan.status()).isEqualTo("PREVIEW");
+        assertThat(plan.planId()).isNull();
+        assertThat(store.plans).isEmpty();
+        assertThat(notifier.all()).isEmpty();
+    }
+
+    // ------------------------------------------------------------------ 撤销
+
+    @Test
+    public void revertCreatesRestorePlanAtBaseline() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        WakePlan plan = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN");
+
+        OfflineDecisionOrchestrator.PlanRow restore = orchestrator.revert(plan.planId());
+
+        assertThat(store.plans.get(plan.planId()).status()).isEqualTo("REVERTED");
+        assertThat(restore.status()).isEqualTo("DISPATCHING");
+        assertThat(restore.recommendedAt()).isEqualTo(plan.baselineWakeAt()); // 回到基线
+        assertThat(restore.reasonCode()).isEqualTo("USER_REVERT");
+        assertThat(notifier.reverts).hasSize(1);
+    }
+
+    // ------------------------------------------------------------------ 设备事件：幂等 / 消毒 / 状态迁移
+
+    @Test
+    public void deviceEventDedupedByEventId() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plusSeconds(600); // 事件时刻：计划已存在 10 分钟
+        String t = NOW.toString();
+        orchestrator.recordDeviceEvent("evt-1", planId, "ALARM_FIRED", t);
+        orchestrator.recordDeviceEvent("evt-1", planId, "ALARM_FIRED", t); // 重复
+
+        assertThat(store.events.keySet()).containsExactly("evt-1");
+        WakeHistory h = store.wakeHistoriesByPlan.get(planId);
+        assertThat(h.getTriggeredAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    public void dismissedMarksExecutedAndCalibratesLatency() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plusSeconds(600); // 事件时刻：计划已存在 10 分钟
+        orchestrator.recordDeviceEvent("evt-1", planId, "ALARM_FIRED", NOW.toString());
+        // 关闭时刻比响铃晚 3 分钟
+        orchestrator.recordDeviceEvent("evt-2", planId, "ALARM_DISMISSED",
+                NOW.plusSeconds(180).toString());
+
+        assertThat(store.plans.get(planId).status()).isEqualTo("EXECUTED");
+        // 校准触发：behavior_learning 出 WAKE_LATENCY 行（样本 1 条不足，写先验值但 sampleCount 如实=1）
+        OfflineDecisionOrchestrator.Store.BehaviorRow row = store.behavior.get("WAKE_LATENCY");
+        assertThat(row).isNotNull();
+        assertThat(row.sampleCount()).isEqualTo(1);
+        assertThat(row.algorithmVersion()).isEqualTo("SHRINK_V1");
+    }
+
+    @Test
+    public void leftHomeCalibratesPrepDuration() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plusSeconds(600); // 事件时刻：计划已存在 10 分钟
+        orchestrator.recordDeviceEvent("evt-1", planId, "ALARM_DISMISSED", NOW.toString());
+        orchestrator.recordDeviceEvent("evt-2", planId, "USER_LEFT_HOME", NOW.plusSeconds(480).toString());
+
+        // 关闭后 8 分钟出门 → 样本比率 8/30
+        OfflineDecisionOrchestrator.Store.BehaviorRow row = store.behavior.get("PREP_DURATION");
+        assertThat(row).isNotNull();
+        assertThat(row.sampleCount()).isEqualTo(1);
+        assertThat(row.algorithmVersion()).isEqualTo("PREP_SHRINK_V1");
+    }
+
+    @Test
+    public void futureTimestampIsClampedAndInvalidFallsBackToNow() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW; // 计划刚创建即上报（紧贴下界：occurredAt=NOW 在窗口内原样通过）
+        orchestrator.recordDeviceEvent("evt-f", planId, "ALARM_FIRED", NOW.toString());
+        assertThat(store.wakeHistoriesByPlan.get(planId).getTriggeredAt()).isEqualTo(NOW);
+
+        // 未来 1 小时 → 夹到 now+2min
+        orchestrator.recordDeviceEvent("evt-f2", planId, "ALARM_SNOOZED",
+                NOW.plus(Duration.ofHours(1)).toString());
+        assertThat(store.wakeHistoriesByPlan.get(planId).getSnoozeCount()).isEqualTo(1);
+
+        // 非法串 → 兜底接收时刻（绝不拒收）
+        orchestrator.recordDeviceEvent("evt-b", planId, "ALARM_DISMISSED", "not-a-timestamp");
+        assertThat(store.wakeHistoriesByPlan.get(planId).getDismissedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    public void snoozeRefireKeepsFirstTrigger() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plusSeconds(600); // 事件时刻：计划已存在 10 分钟
+        orchestrator.recordDeviceEvent("evt-1", planId, "ALARM_FIRED", NOW.toString());
+        orchestrator.recordDeviceEvent("evt-2", planId, "ALARM_SNOOZED", NOW.plusSeconds(300).toString());
+        orchestrator.recordDeviceEvent("evt-3", planId, "ALARM_FIRED", NOW.plusSeconds(300).toString());
+
+        WakeHistory h = store.wakeHistoriesByPlan.get(planId);
+        assertThat(h.getTriggeredAt()).isEqualTo(NOW); // 首次响铃
+        assertThat(h.getSnoozeCount()).isEqualTo(1);
+    }
+
+    @Test
+    public void unknownEventOnlyLogsToStream() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plusSeconds(600);
+        orchestrator.recordDeviceEvent("evt-x", planId, "SOMETHING_ELSE", NOW.toString());
+
+        assertThat(store.events).containsKey("evt-x"); // 流水有痕
+        assertThat(store.wakeHistoriesByPlan.get(planId)).isNull(); // 状态不动（无 wake_history 行）
+        assertThat(store.plans.get(planId).status()).isEqualTo("PROPOSED");
+    }
+
+    // ------------------------------------------------------------------ priorsFor 回退语义
+
+    @Test
+    public void priorsFallBackToDefaultsOnVersionMismatchOrMissingRow() {
+        // 无记录 → DEFAULTS
+        DecisionEngine.BehavioralPriors priors = orchestrator.priorsFor();
+        assertThat(priors).isEqualTo(DecisionEngine.BehavioralPriors.DEFAULTS);
+
+        // 版本不匹配 → 回退
+        store.behavior.put("WAKE_LATENCY", new OfflineDecisionOrchestrator.Store.BehaviorRow(
+                "WAKE_LATENCY", 6.0, 4.0, 10, "OLD_ALGO"));
+        assertThat(orchestrator.priorsFor()).isEqualTo(DecisionEngine.BehavioralPriors.DEFAULTS);
+    }
+
+    @Test
+    public void priorsRequirePrepSampleThreshold() {
+        // wake 行有效（版本对 + 样本 10），prep 行样本不足 5 → prep 回默认比率
+        store.behavior.put("WAKE_LATENCY", new OfflineDecisionOrchestrator.Store.BehaviorRow(
+                "WAKE_LATENCY", 6.0, 4.0, 10, "SHRINK_V1"));
+        store.behavior.put("PREP_DURATION", new OfflineDecisionOrchestrator.Store.BehaviorRow(
+                "PREP_DURATION", 1.5, 0.04, 3, "PREP_SHRINK_V1"));
+
+        DecisionEngine.BehavioralPriors priors = orchestrator.priorsFor();
+
+        assertThat(priors.wakeLatencyP50Min()).isEqualTo(6.0);
+        assertThat(priors.wakeLatencyP90Min()).isEqualTo(6.0 + 1.2816 * 2.0);
+        assertThat(priors.sampleCount()).isEqualTo(10);
+        // prep 未达门槛：比率回默认（1.0/1.25），样本数 0
+        assertThat(priors.prepRatioP50()).isEqualTo(1.0);
+        assertThat(priors.prepRatioP90()).isEqualTo(1.25);
+        assertThat(priors.prepSampleCount()).isZero();
+
+        // prep 达门槛后生效
+        store.behavior.put("PREP_DURATION", new OfflineDecisionOrchestrator.Store.BehaviorRow(
+                "PREP_DURATION", 1.5, 0.04, 6, "PREP_SHRINK_V1"));
+        DecisionEngine.BehavioralPriors effective = orchestrator.priorsFor();
+        assertThat(effective.prepRatioP50()).isEqualTo(1.5);
+        assertThat(effective.prepSampleCount()).isEqualTo(6);
+    }
+
+    // ------------------------------------------------------------------ pending
+
+    @Test
+    public void pendingDedupesPerAlarmKeepingLatest() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String first = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+        orchestrator.confirm(first);
+        String second = orchestrator.evaluateAndPropose(alarm, user(), "MANUAL").planId();
+        orchestrator.confirm(second);
+
+        List<OfflineDecisionOrchestrator.PlanRow> pending = orchestrator.pending();
+
+        assertThat(pending).hasSize(1); // 同一闹钟只取最新
+        assertThat(pending.get(0).planId()).isEqualTo(second);
+    }
+
+    // ------------------------------------------------------------------ 内存替身
+
+    /** 手写内存 Store：够跑状态机与校准断言的最小实现。 */
+    private static class MemoryStore implements OfflineDecisionOrchestrator.Store {
+
+        final Map<String, OfflineDecisionOrchestrator.PlanRow> plans = new LinkedHashMap<>();
+        final Map<String, AlarmRule> rules = new HashMap<>();
+        final Map<String, WakeHistory> wakeHistories = new LinkedHashMap<>();
+        final Map<String, WakeHistory> wakeHistoriesByPlan = new LinkedHashMap<>();
+        final Map<String, String> events = new LinkedHashMap<>();
+        final Map<String, OfflineDecisionOrchestrator.Store.BehaviorRow> behavior = new HashMap<>();
+        final Map<String, Instant> nextTriggerByAlarm = new HashMap<>();
+        int behaviorInserts = 0;
+
+        @Override
+        public OfflineDecisionOrchestrator.PlanRow findPlanByPlanId(String planId) {
+            return plans.get(planId);
+        }
+
+        @Override
+        public List<OfflineDecisionOrchestrator.PlanRow> findPlansByAlarmTargetStatus(
+                String alarmId, Instant targetAt, String status) {
+            return plans.values().stream()
+                    .filter(p -> p.alarmId().equals(alarmId)
+                            && p.targetAt().equals(targetAt) && status.equals(p.status()))
+                    .toList();
+        }
+
+        @Override
+        public List<OfflineDecisionOrchestrator.PlanRow> findPlansByStatus(String status) {
+            // createdAt 相同（固定时钟）时按插入序决胜：LinkedHashMap 遍历序即插入序，
+            // 语义对齐后端 ORDER BY createdAt DESC + 后插入者胜
+            List<OfflineDecisionOrchestrator.PlanRow> result = new ArrayList<>();
+            for (OfflineDecisionOrchestrator.PlanRow p : plans.values()) {
+                if (status.equals(p.status())) {
+                    result.add(0, p);
+                }
+            }
+            return result;
+        }
+
+        @Override
+        public List<OfflineDecisionOrchestrator.PlanRow> findActivePlansByAlarmId(String alarmId) {
+            return plans.values().stream()
+                    .filter(p -> p.alarmId().equals(alarmId)
+                            && List.of("PROPOSED", "DISPATCHING", "ARMED").contains(p.status()))
+                    .toList();
+        }
+
+        @Override
+        public void insertPlan(OfflineDecisionOrchestrator.PlanRow plan) {
+            plans.put(plan.planId(), plan);
+        }
+
+        @Override
+        public void updatePlanStatus(String planId, String status, Instant now) {
+            OfflineDecisionOrchestrator.PlanRow old = plans.get(planId);
+            if (old != null) {
+                plans.put(planId, new OfflineDecisionOrchestrator.PlanRow(old.id(), old.planId(), old.alarmId(),
+                        old.baselineAt(), old.recommendedAt(), old.targetAt(), old.effectiveAt(),
+                        status, old.deltaMinutes(), old.lateProbabilityBefore(), old.lateProbabilityAfter(),
+                        old.riskScore(), old.confidence(), old.factorContributionJson(), old.reasonCode(),
+                        old.explanation(), old.modelVersion(), old.triggerType(), now));
+            }
+        }
+
+        @Override
+        public void updatePlanStatusAndEffectiveAt(String planId, String status,
+                                                    Instant effectiveAt, Instant now) {
+            OfflineDecisionOrchestrator.PlanRow old = plans.get(planId);
+            if (old != null) {
+                plans.put(planId, new OfflineDecisionOrchestrator.PlanRow(old.id(), old.planId(), old.alarmId(),
+                        old.baselineAt(), old.recommendedAt(), old.targetAt(), effectiveAt,
+                        status, old.deltaMinutes(), old.lateProbabilityBefore(), old.lateProbabilityAfter(),
+                        old.riskScore(), old.confidence(), old.factorContributionJson(), old.reasonCode(),
+                        old.explanation(), old.modelVersion(), old.triggerType(), now));
+            }
+        }
+
+        @Override
+        public AlarmRule findRuleByAlarmId(String alarmId) {
+            return rules.get(alarmId);
+        }
+
+        @Override
+        public void updateAlarmNextTrigger(String alarmId, Instant nextTriggerAt) {
+            nextTriggerByAlarm.put(alarmId, nextTriggerAt);
+        }
+
+        @Override
+        public WakeHistory findWakeHistoryByPlanId(String planId) {
+            return wakeHistoriesByPlan.get(planId);
+        }
+
+        @Override
+        public void insertWakeHistory(WakeHistory history) {
+            wakeHistoriesByPlan.put(history.getPlanId(), history);
+        }
+
+        @Override
+        public void updateWakeHistory(WakeHistory history) {
+            wakeHistoriesByPlan.put(history.getPlanId(), history);
+        }
+
+        @Override
+        public List<WakeHistory> recentLatencySamples(int limit) {
+            return wakeHistoriesByPlan.values().stream()
+                    .filter(h -> h.getTriggeredAt() != null && h.getDismissedAt() != null)
+                    .sorted(Comparator.comparing(WakeHistory::getScheduledAt).reversed())
+                    .limit(limit)
+                    .toList();
+        }
+
+        @Override
+        public List<WakeHistory> recentPrepSamples(int limit) {
+            return wakeHistoriesByPlan.values().stream()
+                    .filter(h -> h.getDismissedAt() != null && h.getLeftHomeAt() != null)
+                    .sorted(Comparator.comparing(WakeHistory::getScheduledAt).reversed())
+                    .limit(limit)
+                    .toList();
+        }
+
+        @Override
+        public boolean eventExists(String eventId) {
+            return events.containsKey(eventId);
+        }
+
+        @Override
+        public void insertEvent(String eventId, String planId, String type,
+                                 Instant occurredAt, Instant receivedAt) {
+            events.put(eventId, type);
+        }
+
+        @Override
+        public OfflineDecisionOrchestrator.Store.BehaviorRow findBehaviorLearning(String featureKey) {
+            return behavior.get(featureKey);
+        }
+
+        @Override
+        public void upsertBehaviorLearning(String id, String featureKey, double estimate, double variance,
+                                            int sampleCount, Instant lastSampleAt, String algorithmVersion) {
+            behaviorInserts++;
+            behavior.put(featureKey, new OfflineDecisionOrchestrator.Store.BehaviorRow(
+                    featureKey, estimate, variance, sampleCount, algorithmVersion));
+        }
+
+        @Override
+        public String factorsJson(WakePlan plan) {
+            return "[]";
+        }
+    }
+
+    /** 通知替身：记录三类通知次数。 */
+    private static class RecordingNotifier implements OfflineDecisionOrchestrator.Notifier {
+        final List<String> autoAdjustments = new ArrayList<>();
+        final List<String> awaitingConfirmations = new ArrayList<>();
+        final List<String> reverts = new ArrayList<>();
+
+        @Override
+        public void planAutoAdjusted(String planId, String title, String explanation) {
+            autoAdjustments.add(planId);
+        }
+
+        @Override
+        public void planAwaitingConfirmation(String planId, String title, String explanation) {
+            awaitingConfirmations.add(planId);
+        }
+
+        @Override
+        public void planReverted(String planId, String title, String explanation) {
+            reverts.add(planId);
+        }
+
+        List<String> all() {
+            List<String> all = new ArrayList<>(autoAdjustments);
+            all.addAll(awaitingConfirmations);
+            all.addAll(reverts);
+            return all;
+        }
+    }
+}

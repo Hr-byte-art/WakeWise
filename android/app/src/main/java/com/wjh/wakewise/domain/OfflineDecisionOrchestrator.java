@@ -1,0 +1,552 @@
+package com.wjh.wakewise.domain;
+
+import com.wjh.wakewise.core.alarm.Recurrence;
+import com.wjh.wakewise.core.ai.ExplanationGenerator;
+import com.wjh.wakewise.core.ai.LlmEndpoint;
+import com.wjh.wakewise.core.behavior.PrepDurationEstimator;
+import com.wjh.wakewise.core.behavior.WakeLatencyEstimator;
+import com.wjh.wakewise.core.decision.DecisionEngine;
+import com.wjh.wakewise.core.decision.WakePlan;
+import com.wjh.wakewise.core.model.Alarm;
+import com.wjh.wakewise.core.model.AlarmRule;
+import com.wjh.wakewise.core.model.UserProfile;
+import com.wjh.wakewise.core.travel.TravelTime;
+import com.wjh.wakewise.core.weather.WeatherRisk;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+
+/**
+ * 离线决策编排器（自 backend DecisionService 移植的编排骨架，算法语义逐字节保留）：
+ * 上下文组装 -> 引擎计算 -> 策略判定（自动执行 / 待确认）-> 持久化。
+ * LLM 不参与时间计算，解释文本只引用计划中的事实。
+ *
+ * 与后端的差异（均为结构性简化，算法不动）：
+ * - @Transactional → TxRunner 端口（Room 事务在 app 装配层实现，测试手写）
+ * - NotificationService / 日志 → Notifier 端口（单机版是本地通知，调用方装配）
+ * - CredentialService BYOK 解析 → ByokSource 端口（Keystore 实现，后续步骤）
+ * - userId 归属校验全删（单用户）
+ * - 事件入口不落 device_event 流水表之外的事务副作用——校准在事务外重算
+ *   （后端教训：事务内调 @Transactional 代理会标 rollback-only，见 TODO 一期备注 2）
+ */
+public class OfflineDecisionOrchestrator {
+
+    /** 自动执行门槛（与后端一致）。 */
+    static final double AUTO_ARM_MIN_CONFIDENCE = 0.70;
+
+    private final Store store;
+    private final WeatherSource weatherSource;
+    private final EtaSource etaSource;
+    private final ByokSource byokSource;
+    private final DecisionEngine engine;
+    private final ExplanationGenerator explanationGenerator;
+    private final Notifier notifier;
+    private final Clock clock;
+
+    private final int autoArmMaxAdvance;
+    private final Duration eventMaxFutureSkew;
+    private final Duration eventPastMargin;
+    private final BehaviorConfig behaviorConfig;
+
+    /** 行为学习参数（后端 wakewise.behavior.* 默认值）。 */
+    public record BehaviorConfig(int minSamples, int shrinkageK, int maxSamples, double capMinutes,
+                                 int prepMinSamples, int prepShrinkageK, int prepMaxSamples, double prepCapMinutes) {
+        public static BehaviorConfig defaults() {
+            return new BehaviorConfig(5, 5, 30, 60, 5, 5, 30, 180);
+        }
+    }
+
+    public OfflineDecisionOrchestrator(Store store, WeatherSource weatherSource, EtaSource etaSource,
+                                       ByokSource byokSource, DecisionEngine engine,
+                                       ExplanationGenerator explanationGenerator, Notifier notifier, Clock clock) {
+        this(store, weatherSource, etaSource, byokSource, engine, explanationGenerator, notifier, clock,
+                30, Duration.ofMinutes(2), Duration.ofMinutes(1), BehaviorConfig.defaults());
+    }
+
+    public OfflineDecisionOrchestrator(Store store, WeatherSource weatherSource, EtaSource etaSource,
+                                       ByokSource byokSource, DecisionEngine engine,
+                                       ExplanationGenerator explanationGenerator, Notifier notifier, Clock clock,
+                                       int autoArmMaxAdvance, Duration eventMaxFutureSkew, Duration eventPastMargin,
+                                       BehaviorConfig behaviorConfig) {
+        this.store = store;
+        this.weatherSource = weatherSource;
+        this.etaSource = etaSource;
+        this.byokSource = byokSource;
+        this.engine = engine;
+        this.explanationGenerator = explanationGenerator;
+        this.notifier = notifier;
+        this.clock = clock;
+        this.autoArmMaxAdvance = autoArmMaxAdvance;
+        this.eventMaxFutureSkew = eventMaxFutureSkew;
+        this.eventPastMargin = eventPastMargin;
+        this.behaviorConfig = behaviorConfig;
+    }
+
+    // ------------------------------------------------------------------ 持久化模型（端口内的最小载体）
+
+    /** 决策历史行（编排器视角的字段子集，Room 实体由装配层映射）。 */
+    public record PlanRow(String id, String planId, String alarmId,
+                          Instant baselineAt, Instant recommendedAt, Instant targetAt, Instant effectiveAt,
+                          String status, int deltaMinutes,
+                          double lateProbabilityBefore, double lateProbabilityAfter,
+                          double riskScore, double confidence,
+                          String factorContributionJson, String reasonCode, String explanation,
+                          String modelVersion, String triggerType, Instant createdAt) {
+    }
+
+    // ------------------------------------------------------------------ 评估（对应 evaluateAndPropose）
+
+    /**
+     * 评估并落库：夜间任务与手动评估共用入口。
+     * 停用闹钟返回 null；ARRIVE_BY 走全链路，WAKE_AT 固定时间直发 DISPATCHING。
+     */
+    public WakePlan evaluateAndPropose(Alarm alarm, UserProfile user, String trigger) {
+        if (!alarm.isEnabled()) {
+            return null;
+        }
+        if (alarm.getTargetType() != Alarm.AlarmType.ARRIVE_BY) {
+            return evaluateWakeAt(alarm, user, trigger);
+        }
+        WakePlan computed = compute(alarm, user, null);
+        Instant now = clock.now();
+
+        // 同一目标日的旧 PROPOSED 计划作废
+        for (PlanRow stale : store.findPlansByAlarmTargetStatus(
+                alarm.getId(), computed.targetArrivalAt(), "PROPOSED")) {
+            store.updatePlanStatus(stale.planId(), "SUPERSEDED", now);
+        }
+
+        AlarmRule rule = requireRule(alarm.getId());
+        boolean autoArm = rule.getAutomationLevel() >= 2
+                && computed.confidence() >= AUTO_ARM_MIN_CONFIDENCE
+                && computed.deltaMinutes() <= 0
+                && -computed.deltaMinutes() <= autoArmMaxAdvance;
+
+        PlanRow history = new PlanRow(com.wjh.wakewise.core.common.Ids.newId(),
+                com.wjh.wakewise.core.common.Ids.newId(), alarm.getId(),
+                computed.baselineWakeAt(), computed.recommendedWakeAt(), computed.targetArrivalAt(),
+                autoArm ? now : null,
+                autoArm ? "DISPATCHING" : "PROPOSED",
+                computed.deltaMinutes(),
+                computed.lateProbabilityBefore(), computed.lateProbabilityAfter(),
+                computed.riskScore(), computed.confidence(),
+                store.factorsJson(computed), computed.reasonCode(), computed.explanation(),
+                computed.modelVersion(), trigger, now);
+        store.insertPlan(history);
+
+        if (computed.deltaMinutes() != 0) {
+            if (autoArm) {
+                notifier.planAutoAdjusted(history.planId(), "明早闹钟已自动调整", computed.explanation());
+            } else {
+                notifier.planAwaitingConfirmation(history.planId(), "晨间计划待确认", computed.explanation());
+            }
+        }
+        return withPersistence(computed, history);
+    }
+
+    /** 预览（不落库）：编辑页"预估明早计划"。 */
+    public WakePlan preview(Alarm alarm, UserProfile user, Integer overrideMaxAdvance) {
+        if (alarm.getTargetType() == Alarm.AlarmType.ARRIVE_BY) {
+            return compute(alarm, user, overrideMaxAdvance);
+        }
+        ZoneId zone = ZoneId.of(user.getTimezone());
+        Instant wakeAt = Recurrence.nextOccurrence(
+                Recurrence.parse(alarm.getRecurrence()), alarm.getBaselineTime(), zone, clock.now());
+        WeatherRisk weather = weatherSource.morningRisk(user, LocalDate.ofInstant(wakeAt, zone), zone);
+        double confidence = weather.available() ? 0.65 + 0.30 * weather.qualityScore() : 0.55;
+        LlmEndpoint llmEndpoint = byokSource.llmEndpoint();
+        String explanation = explanationGenerator.generate(
+                new WakePlan(null, alarm.getId(), "PREVIEW", wakeAt, wakeAt, 0, wakeAt,
+                        0.0, 0.0, 0.0, confidence, List.of(), "KEEP_BASELINE", null, false,
+                        DecisionEngine.MODEL_VERSION),
+                alarm, zone, weather, llmEndpoint);
+        return new WakePlan(null, alarm.getId(), "PREVIEW", wakeAt, wakeAt, 0, wakeAt,
+                0.0, 0.0, 0.0, confidence, List.of(), "KEEP_BASELINE", explanation, false,
+                DecisionEngine.MODEL_VERSION);
+    }
+
+    /**
+     * WAKE_AT 评估：基线即推荐，写一条 KEEP_BASELINE 历史 + 刷新 alarm.nextTriggerAt，
+     * status=DISPATCHING（固定时间无需用户确认）。与 preview 的 WAKE_AT 分支同源，区别在落库 + 通知。
+     */
+    private WakePlan evaluateWakeAt(Alarm alarm, UserProfile user, String trigger) {
+        ZoneId zone = ZoneId.of(user.getTimezone());
+        Instant wakeAt = Recurrence.nextOccurrence(
+                Recurrence.parse(alarm.getRecurrence()), alarm.getBaselineTime(), zone, clock.now());
+        LocalDate targetDate = LocalDate.ofInstant(wakeAt, zone);
+        WeatherRisk weather = weatherSource.morningRisk(user, targetDate, zone);
+        double confidence = weather.available() ? 0.65 + 0.30 * weather.qualityScore() : 0.55;
+        Instant now = clock.now();
+        LlmEndpoint llmEndpoint = byokSource.llmEndpoint();
+        String explanation = explanationGenerator.generate(
+                new WakePlan(null, alarm.getId(), "PREVIEW", wakeAt, wakeAt, 0, wakeAt,
+                        0.0, 0.0, 0.0, confidence, List.of(), "KEEP_BASELINE", null, false,
+                        DecisionEngine.MODEL_VERSION),
+                alarm, zone, weather, llmEndpoint);
+
+        PlanRow history = new PlanRow(com.wjh.wakewise.core.common.Ids.newId(),
+                com.wjh.wakewise.core.common.Ids.newId(), alarm.getId(),
+                wakeAt, wakeAt, wakeAt, now, "DISPATCHING",
+                0, 0.0, 0.0, 0.0, confidence,
+                "[]", "KEEP_BASELINE", explanation, DecisionEngine.MODEL_VERSION, trigger, now);
+        store.insertPlan(history);
+
+        // 固定闹钟：直接刷新下一次触发时间，无需 ARM 流程
+        alarm.setNextTriggerAt(wakeAt);
+        store.updateAlarmNextTrigger(alarm.getId(), wakeAt);
+        return new WakePlan(history.planId(), alarm.getId(), "DISPATCHING",
+                wakeAt, wakeAt, 0, wakeAt,
+                0.0, 0.0, 0.0, confidence, List.of(), "KEEP_BASELINE",
+                explanation, false, DecisionEngine.MODEL_VERSION);
+    }
+
+    /** 组装上下文并调用引擎（不落库）。 */
+    private WakePlan compute(Alarm alarm, UserProfile user, Integer overrideMaxAdvance) {
+        ZoneId zone = ZoneId.of(user.getTimezone());
+        Instant targetAt = Recurrence.nextOccurrence(
+                Recurrence.parse(alarm.getRecurrence()), alarm.getTargetLocalTime(), zone, clock.now());
+        LocalDate targetDate = LocalDate.ofInstant(targetAt, zone);
+
+        AlarmRule rule = requireRule(alarm.getId());
+        WeatherRisk weather = weatherSource.morningRisk(user, targetDate, zone);
+        // 真实通勤 ETA（增强链路：不可用回落 rule 手填分钟，modelVersion 不带 +ETA）
+        TravelTime travel = etaSource.estimate(user, alarm, byokSource.amapKey());
+        DecisionEngine.BehavioralPriors priors = priorsFor();
+        WakePlan plan = engine.evaluate(alarm, rule, user, weather, targetAt, overrideMaxAdvance, priors, travel);
+        String explanation = explanationGenerator.generate(plan, alarm, zone, weather, byokSource.llmEndpoint());
+        return new WakePlan(plan.planId(), plan.alarmId(), "PREVIEW",
+                plan.baselineWakeAt(), plan.recommendedWakeAt(), plan.deltaMinutes(), plan.targetArrivalAt(),
+                plan.lateProbabilityBefore(), plan.lateProbabilityAfter(), plan.riskScore(), plan.confidence(),
+                plan.topFactors(), plan.reasonCode(), explanation, false, plan.modelVersion());
+    }
+
+    // ------------------------------------------------------------------ 确认 / 撤销
+
+    /** 确认计划（PROPOSED → DISPATCHING；幂等：重复确认返回当前状态）。 */
+    public PlanRow confirm(String planId) {
+        PlanRow history = requirePlan(planId);
+        switch (history.status()) {
+            case "PROPOSED" -> {
+                Instant now = clock.now();
+                store.updatePlanStatusAndEffectiveAt(planId, "DISPATCHING", now, now);
+                history = store.findPlanByPlanId(planId);
+            }
+            case "DISPATCHING", "ARMED" -> { /* 幂等 */ }
+            default -> throw new IllegalStateException("当前状态无法确认: " + history.status());
+        }
+        return history;
+    }
+
+    /** 撤销并生成恢复计划（USER_REVERT）。 */
+    public PlanRow revert(String planId) {
+        PlanRow history = requirePlan(planId);
+        if (!"ARMED".equals(history.status()) && !"DISPATCHING".equals(history.status())
+                && !"PROPOSED".equals(history.status())) {
+            throw new IllegalStateException("计划已执行或已失效，无法撤销");
+        }
+        Instant now = clock.now();
+        store.updatePlanStatus(planId, "REVERTED", now);
+
+        PlanRow restore = new PlanRow(com.wjh.wakewise.core.common.Ids.newId(),
+                com.wjh.wakewise.core.common.Ids.newId(), history.alarmId(),
+                history.baselineAt(), history.baselineAt(), history.targetAt(), now, "DISPATCHING",
+                0, history.lateProbabilityBefore(), history.lateProbabilityBefore(),
+                history.riskScore(), history.confidence(),
+                "[]", "USER_REVERT", "已按你的要求恢复原计划。",
+                DecisionEngine.MODEL_VERSION, "USER_REVERT", now);
+        store.insertPlan(restore);
+        notifier.planReverted(restore.planId(), "已恢复原计划", restore.explanation());
+        return restore;
+    }
+
+    // ------------------------------------------------------------------ 设备事件（ACK 可靠性链路）
+
+    /** 待下发计划拉取（每个闹钟取最新一条 DISPATCHING）。 */
+    public List<PlanRow> pending() {
+        java.util.LinkedHashMap<String, PlanRow> latestPerAlarm = new java.util.LinkedHashMap<>();
+        for (PlanRow history : store.findPlansByStatus("DISPATCHING")) {
+            latestPerAlarm.putIfAbsent(history.alarmId(), history);
+        }
+        return List.copyOf(latestPerAlarm.values());
+    }
+
+    /** ACK：DISPATCHING → ARMED；新计划落地后同闹钟其它活跃计划全部作废。 */
+    public PlanRow ack(String planId) {
+        PlanRow history = requirePlan(planId);
+        if ("ARMED".equals(history.status())) {
+            return history; // 幂等
+        }
+        if (!"DISPATCHING".equals(history.status())) {
+            throw new IllegalStateException("计划不在待下发状态: " + history.status());
+        }
+        Instant now = clock.now();
+        store.updatePlanStatusAndEffectiveAt(planId, "ARMED", now, now);
+
+        // 新计划落地成功后，同一闹钟的其它待下发/已布防计划全部失效
+        for (PlanRow other : store.findActivePlansByAlarmId(history.alarmId())) {
+            if (!other.planId().equals(planId)) {
+                store.updatePlanStatus(other.planId(), "SUPERSEDED", now);
+            }
+        }
+        store.updateAlarmNextTrigger(history.alarmId(), history.recommendedAt());
+        return requirePlan(planId);
+    }
+
+    /**
+     * 设备事件入口（本地版）：occurredAt 消毒 → 状态迁移 → 落流水（eventId 去重）。
+     * 校准在事务外重算——失败只影响下次评估的先验，绝不影响事件链路。
+     */
+    public void recordDeviceEvent(String eventId, String planId, String type, String occurredAtText) {
+        if (store.eventExists(eventId)) {
+            return; // outbox 重放/重试的重复事件幂等跳过
+        }
+        PlanRow history = requirePlan(planId);
+        com.wjh.wakewise.core.history.WakeHistory wakeHistory = store.findWakeHistoryByPlanId(history.planId());
+        boolean created = false;
+        if (wakeHistory == null) {
+            wakeHistory = new com.wjh.wakewise.core.history.WakeHistory();
+            wakeHistory.setAlarmId(history.alarmId());
+            wakeHistory.setPlanId(history.planId());
+            wakeHistory.setScheduledAt(history.recommendedAt());
+            created = true;
+        }
+        Instant now = clock.now();
+        // 消毒：夹进 [计划创建-1min, now+2min]；空/非法兜底 now 绝不拒收（保证事件不丢）
+        com.wjh.wakewise.core.history.OccurredAtSanitizer.Result sanitized =
+                com.wjh.wakewise.core.history.OccurredAtSanitizer.sanitize(
+                        occurredAtText, history.createdAt(), now, eventMaxFutureSkew, eventPastMargin);
+        Instant occurredAt = sanitized.sanitized();
+        switch (type) {
+            case "ALARM_FIRED", "ALARM_SNOOZED", "USER_LEFT_HOME" ->
+                    wakeHistory.applyDeviceEvent(type, occurredAt, history.targetAt());
+            case "ALARM_DISMISSED" -> {
+                wakeHistory.applyDeviceEvent(type, occurredAt, history.targetAt());
+                store.updatePlanStatus(planId, "EXECUTED", now);
+            }
+            default -> {
+                store.insertEvent(eventId, planId, type, occurredAt, now);
+                return; // 未知事件：只落流水，不动状态
+            }
+        }
+        if (created) {
+            store.insertWakeHistory(wakeHistory);
+        } else {
+            store.updateWakeHistory(wakeHistory);
+        }
+        store.insertEvent(eventId, planId, type, occurredAt, now);
+
+        // 校准在事件链路之外：任何失败都不影响事件已落库的事实
+        try {
+            recalibrate(type);
+        } catch (Exception ignored) {
+            // "AI 可以失败，闹钟不能"
+        }
+    }
+
+    // ------------------------------------------------------------------ 行为学习（对应 BehaviorLearningService）
+
+    /** 事件驱动的重算入口：DISMISSED 重算起床延迟，USER_LEFT_HOME 重算准备时长。 */
+    void recalibrate(String eventType) {
+        switch (eventType) {
+            case "ALARM_DISMISSED" -> recalibrateWakeLatency();
+            case "USER_LEFT_HOME" -> recalibratePrepDuration();
+            default -> { }
+        }
+    }
+
+    /** 重算起床延迟并 upsert（样本不足时同样写入先验值，sampleCount 如实）。 */
+    public void recalibrateWakeLatency() {
+        List<com.wjh.wakewise.core.history.WakeHistory> histories =
+                store.recentLatencySamples(behaviorConfig.maxSamples());
+        List<WakeLatencyEstimator.Sample> samples = histories.stream()
+                .filter(h -> h.getDismissedAt().isAfter(h.getTriggeredAt()))
+                .map(h -> new WakeLatencyEstimator.Sample(h.getScheduledAt(),
+                        Duration.between(h.getTriggeredAt(), h.getDismissedAt()).toSeconds() / 60.0))
+                .toList();
+        WakeLatencyEstimator.Estimate estimate = WakeLatencyEstimator.estimate(samples,
+                behaviorConfig.minSamples(), behaviorConfig.maxSamples(),
+                behaviorConfig.shrinkageK(), behaviorConfig.capMinutes());
+
+        Instant lastSampleAt = histories.stream()
+                .map(com.wjh.wakewise.core.history.WakeHistory::getScheduledAt)
+                .filter(java.util.Objects::nonNull)
+                .max(java.util.Comparator.naturalOrder())
+                .orElse(null);
+        store.upsertBehaviorLearning(
+                com.wjh.wakewise.core.common.Ids.newId(), "WAKE_LATENCY",
+                estimate.p50Minutes(), estimate.variance(), estimate.sampleCount(),
+                lastSampleAt, WakeLatencyEstimator.ALGORITHM_VERSION);
+    }
+
+    /** 重算准备时长比率并 upsert（比率按各闹钟当前设定折算）。 */
+    public void recalibratePrepDuration() {
+        List<com.wjh.wakewise.core.history.WakeHistory> histories =
+                store.recentPrepSamples(behaviorConfig.maxSamples());
+        java.util.Map<String, Integer> prepByAlarm = new java.util.HashMap<>();
+        List<PrepDurationEstimator.Sample> samples = new java.util.ArrayList<>();
+        for (com.wjh.wakewise.core.history.WakeHistory h : histories) {
+            if (!h.getLeftHomeAt().isAfter(h.getDismissedAt())) {
+                continue;
+            }
+            Integer configured = prepByAlarm.computeIfAbsent(h.getAlarmId(), alarmId -> {
+                AlarmRule rule = store.findRuleByAlarmId(alarmId);
+                return rule == null ? null : rule.getPrepDurationMin();
+            });
+            if (configured == null) {
+                continue;
+            }
+            samples.add(new PrepDurationEstimator.Sample(h.getScheduledAt(),
+                    Duration.between(h.getDismissedAt(), h.getLeftHomeAt()).toSeconds() / 60.0,
+                    configured));
+        }
+        PrepDurationEstimator.Estimate estimate = PrepDurationEstimator.estimate(samples,
+                behaviorConfig.prepMinSamples(), behaviorConfig.prepMaxSamples(),
+                behaviorConfig.prepShrinkageK(), behaviorConfig.prepCapMinutes());
+
+        Instant lastSampleAt = histories.stream()
+                .map(com.wjh.wakewise.core.history.WakeHistory::getScheduledAt)
+                .filter(java.util.Objects::nonNull)
+                .max(java.util.Comparator.naturalOrder())
+                .orElse(null);
+        store.upsertBehaviorLearning(
+                com.wjh.wakewise.core.common.Ids.newId(), "PREP_DURATION",
+                estimate.ratioP50(), estimate.variance(), estimate.sampleCount(),
+                lastSampleAt, PrepDurationEstimator.ALGORITHM_VERSION);
+    }
+
+    /** 读取校准先验；无记录/版本不匹配/数据异常一律回退固定先验（语义与后端一致）。 */
+    public DecisionEngine.BehavioralPriors priorsFor() {
+        Store.BehaviorRow wakeRow = store.findBehaviorLearning("WAKE_LATENCY");
+        DecisionEngine.BehavioralPriors wake = wakeRow == null
+                ? DecisionEngine.BehavioralPriors.DEFAULTS
+                : toWakePriors(wakeRow).orElse(DecisionEngine.BehavioralPriors.DEFAULTS);
+
+        Store.BehaviorRow prepRow = store.findBehaviorLearning("PREP_DURATION");
+        // prep 另加样本数门槛：不足即用默认比率 1.0/1.25（冷启动零感知的结构性保证）
+        if (prepRow == null || !PrepDurationEstimator.ALGORITHM_VERSION.equals(prepRow.algorithmVersion())
+                || prepRow.sampleCount() < behaviorConfig.prepMinSamples()) {
+            return wake;
+        }
+        return new DecisionEngine.BehavioralPriors(
+                wake.wakeLatencyP50Min(), wake.wakeLatencyP90Min(), wake.sampleCount(),
+                prepRow.estimate(), prepRow.estimate() + 1.2816 * Math.sqrt(prepRow.variance()),
+                prepRow.sampleCount());
+    }
+
+    private java.util.Optional<DecisionEngine.BehavioralPriors> toWakePriors(Store.BehaviorRow row) {
+        if (!WakeLatencyEstimator.ALGORITHM_VERSION.equals(row.algorithmVersion())) {
+            return java.util.Optional.empty();
+        }
+        double p50 = row.estimate();
+        return java.util.Optional.of(new DecisionEngine.BehavioralPriors(
+                p50, p50 + 1.2816 * Math.sqrt(row.variance()), row.sampleCount()));
+    }
+
+    // ------------------------------------------------------------------ 内部工具
+
+    private WakePlan withPersistence(WakePlan plan, PlanRow history) {
+        return new WakePlan(history.planId(), plan.alarmId(), history.status(),
+                plan.baselineWakeAt(), plan.recommendedWakeAt(), plan.deltaMinutes(), plan.targetArrivalAt(),
+                plan.lateProbabilityBefore(), plan.lateProbabilityAfter(), plan.riskScore(), plan.confidence(),
+                plan.topFactors(), plan.reasonCode(), history.explanation(),
+                "PROPOSED".equals(history.status()), plan.modelVersion());
+    }
+
+    private AlarmRule requireRule(String alarmId) {
+        AlarmRule rule = store.findRuleByAlarmId(alarmId);
+        if (rule == null) {
+            throw new IllegalStateException("闹钟规则不存在: " + alarmId);
+        }
+        return rule;
+    }
+
+    private PlanRow requirePlan(String planId) {
+        PlanRow history = store.findPlanByPlanId(planId);
+        if (history == null) {
+            throw new IllegalStateException("计划不存在: " + planId);
+        }
+        return history;
+    }
+
+    // ------------------------------------------------------------------ 端口
+
+    /** 持久化端口（Room 装配层实现；TxRunner 由装配层在实现内部用事务包裹）。 */
+    public interface Store {
+        PlanRow findPlanByPlanId(String planId);
+
+        List<PlanRow> findPlansByAlarmTargetStatus(String alarmId, Instant targetAt, String status);
+
+        List<PlanRow> findPlansByStatus(String status);
+
+        List<PlanRow> findActivePlansByAlarmId(String alarmId);
+
+        void insertPlan(PlanRow plan);
+
+        void updatePlanStatus(String planId, String status, Instant now);
+
+        void updatePlanStatusAndEffectiveAt(String planId, String status, Instant effectiveAt, Instant now);
+
+        AlarmRule findRuleByAlarmId(String alarmId);
+
+        void updateAlarmNextTrigger(String alarmId, Instant nextTriggerAt);
+
+        com.wjh.wakewise.core.history.WakeHistory findWakeHistoryByPlanId(String planId);
+
+        void insertWakeHistory(com.wjh.wakewise.core.history.WakeHistory history);
+
+        void updateWakeHistory(com.wjh.wakewise.core.history.WakeHistory history);
+
+        List<com.wjh.wakewise.core.history.WakeHistory> recentLatencySamples(int limit);
+
+        List<com.wjh.wakewise.core.history.WakeHistory> recentPrepSamples(int limit);
+
+        boolean eventExists(String eventId);
+
+        void insertEvent(String eventId, String planId, String type, Instant occurredAt, Instant receivedAt);
+
+        record BehaviorRow(String featureKey, double estimate, double variance,
+                           int sampleCount, String algorithmVersion) {
+        }
+
+        BehaviorRow findBehaviorLearning(String featureKey);
+
+        void upsertBehaviorLearning(String id, String featureKey, double estimate, double variance,
+                                    int sampleCount, Instant lastSampleAt, String algorithmVersion);
+
+        String factorsJson(WakePlan plan);
+    }
+
+    /** 天气端口（缓存 + Open-Meteo 拉取在装配层实现）。 */
+    public interface WeatherSource {
+        WeatherRisk morningRisk(UserProfile user, LocalDate targetDate, ZoneId zone);
+    }
+
+    /** ETA 端口（交通快照缓存 + 高德在装配层实现）。 */
+    public interface EtaSource {
+        TravelTime estimate(UserProfile user, Alarm alarm, String amapKey);
+    }
+
+    /** BYOK 端口（Keystore 实现在后续步骤）。 */
+    public interface ByokSource {
+        LlmEndpoint llmEndpoint();
+
+        String amapKey();
+    }
+
+    /** 本地通知端口。 */
+    public interface Notifier {
+        void planAutoAdjusted(String planId, String title, String explanation);
+
+        void planAwaitingConfirmation(String planId, String title, String explanation);
+
+        void planReverted(String planId, String title, String explanation);
+    }
+
+    /** 时钟端口（测试可固定）。 */
+    public interface Clock {
+        Instant now();
+    }
+}

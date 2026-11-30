@@ -13,10 +13,15 @@ public interface WakeHistoryDao {
     @Query("SELECT * FROM wake_history WHERE planId = :planId")
     WakeHistoryEntity findByPlanId(String planId);
 
-    /** 行为学习样本：按 alarmId 取最近 N 条已关闭的记录（scheduledAt 倒序）。 */
-    @Query("SELECT * FROM wake_history WHERE alarmId = :alarmId AND dismissedAt IS NOT NULL " +
+    /** 行为学习样本（起床延迟）：最近 N 条 triggered/dismissed 齐备的记录，跨闹钟（后端语义）。 */
+    @Query("SELECT * FROM wake_history WHERE triggeredAt IS NOT NULL AND dismissedAt IS NOT NULL " +
             "ORDER BY scheduledAt DESC LIMIT :limit")
-    List<WakeHistoryEntity> recentDismissed(String alarmId, int limit);
+    List<WakeHistoryEntity> recentLatencySamples(int limit);
+
+    /** 行为学习样本（准备时长）：最近 N 条 dismissed/leftHome 齐备的记录。 */
+    @Query("SELECT * FROM wake_history WHERE dismissedAt IS NOT NULL AND leftHomeAt IS NOT NULL " +
+            "ORDER BY scheduledAt DESC LIMIT :limit")
+    List<WakeHistoryEntity> recentPrepSamples(int limit);
 
     @Insert
     long insert(WakeHistoryEntity history);
