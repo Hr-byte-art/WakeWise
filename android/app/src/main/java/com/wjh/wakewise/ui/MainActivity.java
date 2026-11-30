@@ -12,13 +12,11 @@ import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 
 import com.wjh.wakewise.R;
-import com.wjh.wakewise.data.SessionManager;
 import com.wjh.wakewise.sync.PlanSyncWorker;
 import com.wjh.wakewise.databinding.ActivityMainBinding;
 
 public class MainActivity extends AppCompatActivity {
 
-    private SessionManager session;
     private ActivityMainBinding binding;
 
     private final ActivityResultLauncher<String> notificationPermission =
@@ -28,7 +26,6 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        session = new SessionManager(this);
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
 
@@ -55,22 +52,14 @@ public class MainActivity extends AppCompatActivity {
             return false;
         });
 
-        if (session.hasToken()) {
-            showMain();
-        } else {
-            showLogin();
-        }
+        // 单机版：无注册登录，直接进主界面（首次进入可到"我的"页补本地画像）
+        showMain();
     }
 
     public void showMain() {
         binding.bottomNav.setVisibility(android.view.View.VISIBLE);
         PlanSyncWorker.enqueue(this);
         show(new HomePagerFragment());
-    }
-
-    public void showLogin() {
-        binding.bottomNav.setVisibility(android.view.View.GONE);
-        show(new LoginFragment());
     }
 
     public void openEditAlarm() {

@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -24,27 +25,22 @@ import androidx.fragment.app.Fragment;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.wjh.wakewise.R;
 import com.wjh.wakewise.common.Async;
-import com.wjh.wakewise.data.SessionManager;
+import com.wjh.wakewise.core.travel.AmapClient;
 import com.wjh.wakewise.databinding.DialogHomeLocationBinding;
 import com.wjh.wakewise.databinding.FragmentMeBinding;
-import com.wjh.wakewise.network.ApiClient;
-import com.wjh.wakewise.network.Dtos.ApiEnvelope;
-import com.wjh.wakewise.network.Dtos.HomeLocationRequest;
-import com.wjh.wakewise.network.Dtos.UpdateProfileRequest;
-import com.wjh.wakewise.network.Dtos.UserProfile;
+import com.wjh.wakewise.domain.Wiring;
 
-import android.widget.EditText;
-
+import java.math.BigDecimal;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-import retrofit2.Response;
-
 /**
- * 负一屏（我的）：用户基本信息 + 常住地址/外部服务/退出登录入口。
- * 从首页右滑进入。常住地址两种设置方式：
- * 手动输入（文本，后端 best-effort 地理编码）与定位选点（坐标无损落库，
- * 后端逆地理补展示文本）；定位是增强链路——拒权/失败只提示，绝不阻塞手动输入。
+ * 负一屏（我的）：本地画像 + 常驻地址/外部服务入口。
+ * 单机版：无退出登录；画像存本地（Wiring.loadProfile/saveProfile），
+ * 保存后主动触发一次本地重排（WAKE_AT 布防即时生效）。
+ * 常驻地址：手动输入 + 定位选点（坐标无损保存；展示文本走高德逆地理
+ * best-effort，未配 key 只存坐标不显示文本）。
  */
 public class MeFragment extends Fragment {
 
@@ -72,12 +68,8 @@ public class MeFragment extends Fragment {
                 main.openSettings();
             }
         });
-        binding.btnLogout.setOnClickListener(v -> {
-            new SessionManager(requireContext()).logout();
-            if (getActivity() instanceof MainActivity main) {
-                main.showLogin();
-            }
-        });
+        binding.btnLogout.setOnClickListener(v -> Toast.makeText(requireContext(),
+                "单机版无账号体系，无需退出", Toast.LENGTH_SHORT).show());
         return binding.getRoot();
     }
 
@@ -88,46 +80,31 @@ public class MeFragment extends Fragment {
     }
 
     private void load() {
-        Async.run(() -> {
-            try {
-                Response<ApiEnvelope<UserProfile>> response =
-                        ApiClient.api(requireContext()).me().execute();
-                ApiEnvelope<UserProfile> body = response.body();
-                if (!response.isSuccessful() || body == null || !body.success || body.data == null) {
-                    throw new IllegalStateException("me");
-                }
-                UserProfile me = body.data;
-                Async.main(() -> {
-                    if (binding == null) {
-                        return;
-                    }
-                    binding.txtDisplayName.setText(me.displayName);
-                    binding.txtEmail.setText(me.email);
-                    binding.txtCity.setText(getString(R.string.me_city, me.city == null ? "-" : me.city));
-                    binding.txtRiskPreference.setText(getString(R.string.me_risk_preference,
-                            riskLabel(me.riskPreference)));
-                    String[] levels = getResources().getStringArray(R.array.automation_levels);
-                    int level = Math.max(0, Math.min(levels.length - 1, me.automationLevel));
-                    binding.txtAutomation.setText(getString(R.string.me_automation, levels[level]));
-                    currentHomeAddress = me.homeAddress;
-                    renderHomeAddress();
-                });
-            } catch (Exception e) {
-                Async.main(() -> Toast.makeText(requireContext(),
-                        R.string.error_network, Toast.LENGTH_SHORT).show());
-            }
-        });
+        com.wjh.wakewise.core.model.UserProfile profile =
+                Wiring.get(requireContext()).loadProfile(requireContext());
+        if (binding == null) {
+            return;
+        }
+        binding.txtDisplayName.setText(profile.getDisplayName() == null ? "知晨用户" : profile.getDisplayName());
+        binding.txtEmail.setText("本地模式 · 无需账号");
+        binding.txtCity.setText(getString(R.string.me_city, profile.getCity() == null ? "-" : profile.getCity()));
+        binding.txtRiskPreference.setText(getString(R.string.me_risk_preference,
+                riskLabel(profile.getRiskPreference())));
+        String[] levels = getResources().getStringArray(R.array.automation_levels);
+        int level = Math.max(0, Math.min(levels.length - 1, profile.getAutomationLevel()));
+        binding.txtAutomation.setText(getString(R.string.me_automation, levels[level]));
+        currentHomeAddress = profile.getHomeAddress();
+        renderHomeAddress();
     }
 
-    private String riskLabel(String preference) {
+    private String riskLabel(com.wjh.wakewise.core.model.UserProfile.RiskPreference preference) {
         if (preference == null) {
             return "-";
         }
         return switch (preference) {
-            case "BALANCED" -> getString(R.string.me_risk_balanced);
-            case "CONSERVATIVE" -> getString(R.string.me_risk_conservative);
-            case "SLEEP_FIRST" -> getString(R.string.me_risk_sleep_first);
-            default -> preference;
+            case BALANCED -> getString(R.string.me_risk_balanced);
+            case CONSERVATIVE -> getString(R.string.me_risk_conservative);
+            case SLEEP_FIRST -> getString(R.string.me_risk_sleep_first);
         };
     }
 
@@ -166,8 +143,8 @@ public class MeFragment extends Fragment {
 
     /**
      * 系统定位（NETWORK_PROVIDER 粗定位，~5s 超时；失败回落最后已知位置）。
-     * 定位拿到的是"当前所在地"，弹确认框防误把家设到别处；确认后坐标走
-     * home-location 端点无损落库，服务端逆地理补展示文本。
+     * 定位拿到的是"当前所在地"，弹确认框防误把家设到别处；确认后坐标无损保存，
+     * 展示文本走高德逆地理 best-effort。
      */
     private void locateAndConfirm() {
         LocationManager lm = (LocationManager) requireContext()
@@ -224,54 +201,53 @@ public class MeFragment extends Fragment {
         return result[0];
     }
 
-    /** 定位结果落库：坐标是事实直接保存；展示文本由服务端逆地理 best-effort 补充。 */
+    /** 定位结果保存：坐标是事实直接保存；展示文本高德逆地理 best-effort（需 BYOK key）。 */
     private void saveHomeLocation(double longitude, double latitude) {
         Async.run(() -> {
-            try {
-                Response<ApiEnvelope<UserProfile>> response = ApiClient.api(requireContext())
-                        .updateHomeLocation(new HomeLocationRequest(longitude, latitude)).execute();
-                ApiEnvelope<UserProfile> body = response.body();
-                if (!response.isSuccessful() || body == null || !body.success || body.data == null) {
-                    throw new IllegalStateException("home-location");
-                }
-                String saved = body.data.homeAddress;
-                Async.main(() -> {
-                    if (binding == null) {
-                        return;
-                    }
-                    currentHomeAddress = saved;
-                    renderHomeAddress();
-                    Toast.makeText(requireContext(), R.string.me_home_locate_saved, Toast.LENGTH_SHORT).show();
-                });
-            } catch (Exception e) {
-                Async.main(() -> Toast.makeText(requireContext(),
-                        R.string.error_network, Toast.LENGTH_SHORT).show());
+            Wiring wiring = Wiring.get(requireContext());
+            com.wjh.wakewise.core.model.UserProfile profile = wiring.loadProfile(requireContext());
+            profile.setHomeLng(BigDecimal.valueOf(longitude));
+            profile.setHomeLat(BigDecimal.valueOf(latitude));
+            profile.setHomeAddress(null); // 坐标更新，旧文本作废
+            // 逆地理补展示文本（未配 key 或失败则只存坐标，不阻塞）
+            String amapKey = wiring.byok.amapKey();
+            if (amapKey != null) {
+                Optional<String> address = new AmapClient().reGeocode(
+                        BigDecimal.valueOf(longitude).toPlainString() + ","
+                                + BigDecimal.valueOf(latitude).toPlainString(), amapKey);
+                address.ifPresent(profile::setHomeAddress);
             }
+            wiring.saveProfile(requireContext(), profile);
+            currentHomeAddress = profile.getHomeAddress();
+            Async.main(() -> {
+                if (binding == null) {
+                    return;
+                }
+                renderHomeAddress();
+                Toast.makeText(requireContext(), R.string.me_home_locate_saved, Toast.LENGTH_SHORT).show();
+                PlanResync.request(requireContext());
+            });
         });
     }
 
     private void saveHomeAddress(String address) {
         Async.run(() -> {
-            try {
-                Response<ApiEnvelope<UserProfile>> response = ApiClient.api(requireContext())
-                        .updateProfile(new UpdateProfileRequest(address)).execute();
-                ApiEnvelope<UserProfile> body = response.body();
-                if (!response.isSuccessful() || body == null || !body.success || body.data == null) {
-                    throw new IllegalStateException("profile");
+            Wiring wiring = Wiring.get(requireContext());
+            com.wjh.wakewise.core.model.UserProfile profile = wiring.loadProfile(requireContext());
+            profile.setHomeAddress(address.isEmpty() ? null : address);
+            // 文本重设后旧坐标不再可信（ETA 起点跟随地址文本）
+            profile.setHomeLng(null);
+            profile.setHomeLat(null);
+            wiring.saveProfile(requireContext(), profile);
+            currentHomeAddress = profile.getHomeAddress();
+            Async.main(() -> {
+                if (binding == null) {
+                    return;
                 }
-                String saved = body.data.homeAddress;
-                Async.main(() -> {
-                    if (binding == null) {
-                        return;
-                    }
-                    currentHomeAddress = saved;
-                    renderHomeAddress();
-                    Toast.makeText(requireContext(), R.string.stats_home_saved, Toast.LENGTH_SHORT).show();
-                });
-            } catch (Exception e) {
-                Async.main(() -> Toast.makeText(requireContext(),
-                        R.string.error_network, Toast.LENGTH_SHORT).show());
-            }
+                renderHomeAddress();
+                Toast.makeText(requireContext(), R.string.stats_home_saved, Toast.LENGTH_SHORT).show();
+                PlanResync.request(requireContext());
+            });
         });
     }
 

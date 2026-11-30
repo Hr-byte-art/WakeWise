@@ -13,13 +13,11 @@ import androidx.fragment.app.Fragment;
 import com.wjh.wakewise.R;
 import com.wjh.wakewise.common.Async;
 import com.wjh.wakewise.databinding.FragmentStatsBinding;
-import com.wjh.wakewise.network.ApiClient;
-import com.wjh.wakewise.network.Dtos.ApiEnvelope;
+import com.wjh.wakewise.data.LocalAlarmStore;
+import com.wjh.wakewise.domain.LocalStats;
 import com.wjh.wakewise.network.Dtos.WeeklyStatsDto;
 
 import java.util.Locale;
-
-import retrofit2.Response;
 
 /** 统计页：本周准时率/记录晨间/平均调整/建议采纳率/主要风险来源（标签已由后端中文化）。 */
 public class StatsFragment extends Fragment {
@@ -43,17 +41,12 @@ public class StatsFragment extends Fragment {
     private void load() {
         Async.run(() -> {
             try {
-                Response<ApiEnvelope<WeeklyStatsDto>> response =
-                        ApiClient.api(requireContext()).weeklyStats().execute();
-                ApiEnvelope<WeeklyStatsDto> body = response.body();
-                if (!response.isSuccessful() || body == null || !body.success || body.data == null) {
-                    throw new IllegalStateException("stats");
-                }
+                // 单机版：本地 Room 聚合（无网络）
+                WeeklyStatsDto stats = LocalStats.week(LocalAlarmStore.get(requireContext()));
                 Async.main(() -> {
                     if (binding == null) {
                         return;
                     }
-                    WeeklyStatsDto stats = body.data;
                     binding.txtOnTime.setText(String.format(Locale.US, "%.0f%%", stats.onTimeRate * 100));
                     binding.txtTracked.setText(String.format(Locale.US, "%d", stats.trackedMornings));
                     binding.txtAdjust.setText(String.format(Locale.US, "%.1f 分钟", stats.averageAdjustmentMinutes));
@@ -65,7 +58,7 @@ public class StatsFragment extends Fragment {
                 });
             } catch (Exception e) {
                 Async.main(() -> Toast.makeText(requireContext(),
-                        R.string.error_network, Toast.LENGTH_SHORT).show());
+                        "统计加载失败", Toast.LENGTH_SHORT).show());
             }
         });
     }

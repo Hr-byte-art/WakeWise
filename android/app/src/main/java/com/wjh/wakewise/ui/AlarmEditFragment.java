@@ -22,23 +22,25 @@ import androidx.fragment.app.Fragment;
 import com.wjh.wakewise.R;
 import com.wjh.wakewise.calendar.TomorrowEventFinder;
 import com.wjh.wakewise.common.Async;
+import com.wjh.wakewise.core.decision.WakePlan;
+import com.wjh.wakewise.core.model.Alarm;
+import com.wjh.wakewise.core.model.AlarmRule;
+import com.wjh.wakewise.data.LocalAlarmStore;
+import com.wjh.wakewise.data.local.AlarmEntity;
+import com.wjh.wakewise.data.local.AlarmRuleEntity;
+import com.wjh.wakewise.data.local.CoreMappers;
 import com.wjh.wakewise.databinding.FragmentAlarmEditBinding;
-import com.wjh.wakewise.network.ApiClient;
-import com.wjh.wakewise.network.ApiErrors;
-import com.wjh.wakewise.network.Dtos.AlarmDto;
-import com.wjh.wakewise.network.Dtos.ApiEnvelope;
-import com.wjh.wakewise.network.Dtos.CreateAlarmRequest;
-import com.wjh.wakewise.network.Dtos.PreviewPlanDto;
-import com.wjh.wakewise.network.Dtos.PreviewRequest;
-import com.wjh.wakewise.network.Dtos.RuleInput;
+import com.wjh.wakewise.domain.Wiring;
 import com.wjh.wakewise.sync.PlanSyncWorker;
 
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.time.Instant;
+import java.time.ZoneId;
 
-import retrofit2.Response;
-
+/** 闹钟编辑页（单机版：Room 本地保存 + 本地编排器预览，无网络）。 */
 public class AlarmEditFragment extends Fragment {
 
     private static final String[] TRAVEL_MODE_CODES = {"WALK", "BIKE", "TRANSIT", "DRIVE", "MIXED", "NONE"};
@@ -134,138 +136,145 @@ public class AlarmEditFragment extends Fragment {
     }
 
     private void save() {
-        CreateAlarmRequest request = buildRequest();
-        if (request == null) {
+        AlarmForm form = buildForm();
+        if (form == null) {
             return; // 校验失败，Toast 已展示
         }
         binding.btnSave.setEnabled(false);
-        Async.run(() -> createAlarmThen(request, this::onSaveSuccess, this::onSaveError));
+        Async.run(() -> {
+            try {
+                persistAlarm(form);
+                PlanSyncWorker.enqueue(requireContext());
+                Async.main(() -> {
+                    if (getActivity() != null) {
+                        getActivity().getOnBackPressedDispatcher().onBackPressed();
+                    }
+                });
+            } catch (Exception e) {
+                Async.main(() -> {
+                    if (binding != null) {
+                        binding.btnSave.setEnabled(true);
+                        Toast.makeText(requireContext(), "保存失败：" + e.getMessage(),
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        });
     }
 
-    /** 预览：先 createAlarm 拿 alarmId，再调 /preview，把结果用 AlertDialog 展示，留在本页。 */
+    /** 预览：本地编排器直算（不落库），AlertDialog 展示，留在本页。 */
     private void preview() {
-        CreateAlarmRequest request = buildRequest();
-        if (request == null) {
+        AlarmForm form = buildForm();
+        if (form == null) {
             return;
         }
         binding.btnPreview.setEnabled(false);
-        Async.run(() -> createAlarmThen(request,
-                alarmId -> fetchAndShowPreview(alarmId, parseInt(binding.inputMaxAdvance, 30)),
-                error -> Async.main(() -> {
+        Async.run(() -> {
+            try {
+                Wiring wiring = Wiring.get(requireContext());
+                WakePlan plan = wiring.preview(form.toCore(),
+                        wiring.loadProfile(requireContext()), form.maxAdvance);
+                Async.main(() -> showPreviewDialog(plan));
+            } catch (Exception e) {
+                Async.main(() -> {
                     if (binding != null) {
                         binding.btnPreview.setEnabled(true);
-                        Toast.makeText(requireContext(), error, Toast.LENGTH_LONG).show();
+                        Toast.makeText(requireContext(), "预览失败：" + e.getMessage(),
+                                Toast.LENGTH_LONG).show();
                     }
-                })));
+                });
+            }
+        });
     }
 
-    /** 从表单构造请求；返回 null 表示校验失败。 */
-    private CreateAlarmRequest buildRequest() {
+    /** 表单值对象（保存与预览共用）。 */
+    private class AlarmForm {
+        String name;
+        String targetType;
+        String targetLocalTime;
+        String recurrence;
+        String destinationLabel;
+        String travelMode;
+        int prep;
+        int commute;
+        int maxAdvance;
+        int automationLevel;
+
+        Alarm toCore() {
+            Alarm alarm = new Alarm();
+            alarm.setName(name);
+            alarm.setTargetType(Alarm.AlarmType.valueOf(targetType));
+            alarm.setTargetLocalTime(targetLocalTime == null ? null
+                    : java.time.LocalTime.parse(targetLocalTime));
+            alarm.setRecurrence(recurrence);
+            alarm.setDestinationLabel(destinationLabel);
+            alarm.setTravelMode(travelMode == null ? null : Alarm.TravelMode.valueOf(travelMode));
+            alarm.setEnabled(true);
+            return alarm;
+        }
+
+        AlarmRule toRule() {
+            AlarmRule rule = new AlarmRule();
+            rule.setPrepDurationMin(prep);
+            rule.setCommuteMinutes(commute);
+            rule.setMaxAdvanceMin(maxAdvance);
+            rule.setMaxDelayMin(10);
+            rule.setAllowAutoDelay(false);
+            rule.setAutomationLevel(automationLevel);
+            return rule;
+        }
+    }
+
+    /** 从表单构造；返回 null 表示校验失败。 */
+    private AlarmForm buildForm() {
         String name = binding.inputName.getText().toString().trim();
         if (name.isEmpty()) {
             Toast.makeText(requireContext(), R.string.error_fill_all, Toast.LENGTH_SHORT).show();
             return null;
         }
-        boolean arriveBy = binding.spinnerType.getSelectedItemPosition() == 0;
         String recurrence = collectRecurrence();
         if (recurrence.isEmpty()) {
             Toast.makeText(requireContext(), R.string.error_pick_day, Toast.LENGTH_SHORT).show();
             return null;
         }
-        RuleInput rule = new RuleInput(
-                parseInt(binding.inputPrep, 30),
-                parseInt(binding.inputCommute, 40),
-                parseInt(binding.inputMaxAdvance, 30),
-                10,
-                false,
-                AUTOMATION_LEVELS[binding.spinnerAutomation.getSelectedItemPosition()]);
-        return new CreateAlarmRequest(
-                name,
-                arriveBy ? "ARRIVE_BY" : "WAKE_AT",
-                arriveBy ? selectedTime : null,
-                recurrence,
-                textOrNull(binding.inputDestination),
-                TRAVEL_MODE_CODES[binding.spinnerMode.getSelectedItemPosition()],
-                rule);
+        boolean arriveBy = binding.spinnerType.getSelectedItemPosition() == 0;
+        AlarmForm form = new AlarmForm();
+        form.name = name;
+        form.targetType = arriveBy ? "ARRIVE_BY" : "WAKE_AT";
+        form.targetLocalTime = arriveBy ? selectedTime : null;
+        form.recurrence = recurrence;
+        form.destinationLabel = textOrNull(binding.inputDestination);
+        form.travelMode = TRAVEL_MODE_CODES[binding.spinnerMode.getSelectedItemPosition()];
+        form.prep = parseInt(binding.inputPrep, 30);
+        form.commute = parseInt(binding.inputCommute, 40);
+        form.maxAdvance = parseInt(binding.inputMaxAdvance, 30);
+        form.automationLevel = AUTOMATION_LEVELS[binding.spinnerAutomation.getSelectedItemPosition()];
+        return form;
     }
 
-    private interface AlarmIdCallback {
-        void onSuccess(String alarmId);
-    }
-
-    private interface ErrorCallback {
-        void onError(String message);
-    }
-
-    /** createAlarm 异步包装：成功后回调 onSuccess(alarmId)，失败回调 onError(message)。已在后台线程。 */
-    private void createAlarmThen(CreateAlarmRequest request, AlarmIdCallback onSuccess, ErrorCallback onError) {
-        try {
-            Response<ApiEnvelope<AlarmDto>> response =
-                    ApiClient.api(requireContext()).createAlarm(request).execute();
-            ApiEnvelope<AlarmDto> body = response.body();
-            if (!response.isSuccessful() || body == null || !body.success || body.data == null) {
-                String message = body != null && body.error != null && body.error.message != null
-                        ? body.error.message
-                        : ApiErrors.describe(response, getString(R.string.error_network));
-                onError.onError(message);
-                return;
-            }
-            onSuccess.onSuccess(body.data.id);
-        } catch (Exception e) {
-            onError.onError(e.getMessage() == null ? getString(R.string.error_network) : e.getMessage());
+    /** WAKE_AT 用 baselineTime、ARRIVE_BY 用 targetLocalTime——单机版约定编辑页只填一个时间。 */
+    private void persistAlarm(AlarmForm form) {
+        LocalAlarmStore store = LocalAlarmStore.get(requireContext());
+        Alarm alarm = form.toCore();
+        if ("WAKE_AT".equals(form.targetType)) {
+            alarm.setBaselineTime(java.time.LocalTime.parse(selectedTime));
         }
+        AlarmEntity entity = CoreMappers.toEntity(alarm);
+        entity.createdAt = System.currentTimeMillis();
+        entity.updatedAt = entity.createdAt;
+        store.alarmDao().upsert(entity);
+        AlarmRuleEntity ruleEntity = CoreMappers.toEntity(form.toRule(), entity.id);
+        store.alarmRuleDao().upsert(ruleEntity);
     }
 
-    private void onSaveSuccess(String alarmId) {
-        PlanSyncWorker.enqueue(requireContext());
-        Async.main(() -> {
-            if (getActivity() != null) {
-                getActivity().getOnBackPressedDispatcher().onBackPressed();
-            }
-        });
-    }
-
-    private void onSaveError(String message) {
-        Async.main(() -> {
-            if (binding != null) {
-                binding.btnSave.setEnabled(true);
-                Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
-            }
-        });
-    }
-
-    private void fetchAndShowPreview(String alarmId, Integer maxAdvanceMinutes) {
-        try {
-            Response<ApiEnvelope<PreviewPlanDto>> response =
-                    ApiClient.api(requireContext()).previewAlarm(alarmId, new PreviewRequest(maxAdvanceMinutes)).execute();
-            ApiEnvelope<PreviewPlanDto> body = response.body();
-            if (!response.isSuccessful() || body == null || !body.success || body.data == null) {
-                String message = body != null && body.error != null && body.error.message != null
-                        ? body.error.message
-                        : ApiErrors.describe(response, getString(R.string.error_network));
-                throw new IllegalStateException(message);
-            }
-            PreviewPlanDto plan = body.data;
-            Async.main(() -> showPreviewDialog(plan));
-        } catch (Exception e) {
-            String message = e.getMessage() == null ? getString(R.string.error_network) : e.getMessage();
-            Async.main(() -> {
-                if (binding != null) {
-                    binding.btnPreview.setEnabled(true);
-                    Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
-                }
-            });
-        }
-    }
-
-    private void showPreviewDialog(PreviewPlanDto plan) {
+    private void showPreviewDialog(WakePlan plan) {
         if (binding == null) {
             return;
         }
         StringBuilder sb = new StringBuilder();
-        sb.append(getString(R.string.preview_baseline, hhmm(plan.baselineWakeAt))).append("\n");
-        sb.append(getString(R.string.preview_recommended, hhmm(plan.recommendedWakeAt))).append("\n\n");
-        int delta = plan.deltaMinutes;
+        sb.append(getString(R.string.preview_baseline, hhmm(plan.baselineWakeAt()))).append("\n");
+        sb.append(getString(R.string.preview_recommended, hhmm(plan.recommendedWakeAt()))).append("\n\n");
+        int delta = plan.deltaMinutes();
         String deltaText;
         if (delta < 0) {
             deltaText = getString(R.string.preview_delta_early, -delta);
@@ -276,21 +285,20 @@ public class AlarmEditFragment extends Fragment {
         }
         sb.append(deltaText).append("\n\n");
         sb.append(getString(R.string.preview_prob_before,
-                Math.round(plan.lateProbabilityBefore * 100))).append("\n");
+                Math.round(plan.lateProbabilityBefore() * 100))).append("\n");
         sb.append(getString(R.string.preview_prob_after,
-                Math.round(plan.lateProbabilityAfter * 100))).append("\n");
+                Math.round(plan.lateProbabilityAfter() * 100))).append("\n");
         sb.append(getString(R.string.preview_confidence,
-                Math.round(plan.confidence * 100))).append("\n");
-        if (plan.topFactors != null && !plan.topFactors.isEmpty()) {
-            StringBuilder factors = new StringBuilder();
-            for (int i = 0; i < plan.topFactors.size(); i++) {
-                if (i > 0) factors.append("、");
-                factors.append(plan.topFactors.get(i).label);
+                Math.round(plan.confidence() * 100))).append("\n");
+        if (plan.topFactors() != null && !plan.topFactors().isEmpty()) {
+            List<String> labels = new ArrayList<>();
+            for (WakePlan.Factor f : plan.topFactors()) {
+                labels.add(f.label());
             }
-            sb.append("\n").append(getString(R.string.preview_factors, factors.toString()));
+            sb.append("\n").append(getString(R.string.preview_factors, String.join("、", labels)));
         }
-        if (plan.explanation != null && !plan.explanation.isEmpty()) {
-            sb.append("\n\n").append(plan.explanation);
+        if (plan.explanation() != null && !plan.explanation().isEmpty()) {
+            sb.append("\n\n").append(plan.explanation());
         }
         new AlertDialog.Builder(requireContext())
                 .setTitle(R.string.preview_title)
@@ -304,17 +312,12 @@ public class AlarmEditFragment extends Fragment {
                 .show();
     }
 
-    private static String hhmm(String iso) {
-        if (iso == null || iso.isEmpty()) {
+    private static String hhmm(Instant instant) {
+        if (instant == null) {
             return "--:--";
         }
-        try {
-            java.time.Instant instant = java.time.Instant.parse(iso);
-            return java.time.format.DateTimeFormatter.ofPattern("HH:mm")
-                    .withZone(java.time.ZoneId.systemDefault()).format(instant);
-        } catch (Exception e) {
-            return iso;
-        }
+        return DateTimeFormatter.ofPattern("HH:mm")
+                .withZone(ZoneId.systemDefault()).format(instant);
     }
 
     private String collectRecurrence() {

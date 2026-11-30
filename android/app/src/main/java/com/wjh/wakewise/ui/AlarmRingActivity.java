@@ -13,7 +13,6 @@ import com.wjh.wakewise.alarm.RingtoneService;
 import com.wjh.wakewise.common.Async;
 import com.wjh.wakewise.data.MorningBriefStore;
 import com.wjh.wakewise.databinding.ActivityAlarmRingBinding;
-import com.wjh.wakewise.network.ApiClient;
 import com.wjh.wakewise.network.Dtos.ApiEnvelope;
 import com.wjh.wakewise.network.Dtos.MorningContextDto;
 import com.wjh.wakewise.network.Dtos.WakePlanDto;
@@ -80,18 +79,13 @@ public class AlarmRingActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
-    /** 拉取晨间简报：网络成功先落缓存再渲染；失败读缓存；无缓存显示中性文案（闹钟不受影响）。 */
+    /** 简报：本地聚合成功先落缓存再渲染；失败读缓存；无缓存显示中性文案（闹钟不受影响）。 */
     private void loadBrief() {
         Async.run(() -> {
             MorningContextDto brief = null;
             try {
-                Response<ApiEnvelope<MorningContextDto>> response =
-                        ApiClient.api(this).morningContext().execute();
-                ApiEnvelope<MorningContextDto> body = response.body();
-                if (response.isSuccessful() && body != null && body.success) {
-                    brief = body.data;
-                    MorningBriefStore.write(this, brief);
-                }
+                brief = com.wjh.wakewise.domain.LocalMorningBrief.build(this);
+                MorningBriefStore.write(this, brief);
             } catch (Exception ignored) {
                 // 走缓存兜底
             }

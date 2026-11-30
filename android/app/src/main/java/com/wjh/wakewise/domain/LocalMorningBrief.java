@@ -1,0 +1,211 @@
+package com.wjh.wakewise.domain;
+
+import android.content.Context;
+
+import com.wjh.wakewise.calendar.TomorrowEventFinder;
+import com.wjh.wakewise.core.decision.DecisionEngine;
+import com.wjh.wakewise.core.model.Alarm;
+import com.wjh.wakewise.core.model.AlarmRule;
+import com.wjh.wakewise.core.model.UserProfile;
+import com.wjh.wakewise.core.travel.TravelTime;
+import com.wjh.wakewise.core.weather.WeatherRisk;
+import com.wjh.wakewise.data.local.BehaviorLearningEntity;
+import com.wjh.wakewise.data.local.CoreMappers;
+import com.wjh.wakewise.data.LocalAlarmStore;
+import com.wjh.wakewise.network.Dtos.CalibrationDto;
+import com.wjh.wakewise.network.Dtos.EventDto;
+import com.wjh.wakewise.network.Dtos.MorningContextDto;
+import com.wjh.wakewise.network.Dtos.TrafficDto;
+import com.wjh.wakewise.network.Dtos.WakePlanDto;
+import com.wjh.wakewise.network.Dtos.WeatherDto;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 本地晨间简报构建（自 backend MorningContextService 移植为本地聚合）：
+ * 下一个计划（DISPATCHING/ARMED 最新）+ 建议出门 + 天气摘要 + 首个明日日程 + 校准信息。
+ * 复用既有 DTO 形状（MorningContextDto 等），首页/响铃页渲染代码零改动。
+ * 输出同时落 MorningBriefStore 缓存，响铃页兜底沿用。
+ */
+public final class LocalMorningBrief {
+
+    private LocalMorningBrief() {
+    }
+
+    /** 聚合本地数据为晨间简报（后台线程调用；任何子链失败降级为缺省）。 */
+    public static MorningContextDto build(Context context) {
+        Wiring wiring = Wiring.get(context);
+        UserProfile user = wiring.loadProfile(context);
+        ZoneId zone = ZoneId.of(user.getTimezone());
+        LocalAlarmStore db = LocalAlarmStore.get(context);
+
+        MorningContextDto dto = new MorningContextDto();
+        dto.date = LocalDate.now(zone).toString();
+        dto.updatedAt = Instant.now().toString();
+
+        // 1. 下一个计划：同闹钟取最新活跃计划（后端 pending 语义）
+        fillPlan(context, wiring, db, dto);
+        // 2. 天气（无计划时也展示，对齐后端"明天有闹钟才统计 traffic"的行为）
+        fillWeather(wiring, user, zone, context, dto);
+        // 3. 明日首个日程（本地 CalendarProvider，增强链路）
+        fillFirstEvent(context, dto);
+        // 4. 校准信息
+        fillCalibration(db, dto);
+        return dto;
+    }
+
+    private static void fillPlan(Context context, Wiring wiring, LocalAlarmStore db, MorningContextDto dto) {
+        for (OfflineDecisionOrchestrator.PlanRow row : wiring.pending()) {
+            if ("ARMED".equals(row.status()) || "DISPATCHING".equals(row.status())) {
+                WakePlanDto plan = new WakePlanDto();
+                plan.planId = row.planId();
+                plan.wakeAt = row.recommendedAt().toString();
+                plan.arriveBy = row.targetAt().toString();
+                plan.deltaMinutes = row.deltaMinutes();
+                plan.explanation = row.explanation();
+                plan.requiresConfirmation = "PROPOSED".equals(row.status());
+                // 建议出门：推荐唤醒 + 起床延迟 P90 + 准备 P50（引擎同口径）
+                AlarmRule rule = wiring.store.findRuleByAlarmId(row.alarmId());
+                if (rule != null) {
+                    DecisionEngine engine = new DecisionEngine();
+                    Instant leaveBy = engine.leaveBy(rule, row.recommendedAt(),
+                            wiring.orchestrator.priorsFor());
+                    plan.leaveBy = leaveBy.toString();
+                }
+                dto.wakePlan = plan;
+                fillTraffic(context, wiring, db, row, dto);
+                return; // pending 已按闹钟去重取最新，第一条即最近计划
+            }
+        }
+    }
+
+    private static void fillTraffic(Context context, Wiring wiring, LocalAlarmStore db,
+                                    OfflineDecisionOrchestrator.PlanRow row, MorningContextDto dto) {
+        try {
+            com.wjh.wakewise.data.local.AlarmEntity entity = db.alarmDao().findById(row.alarmId());
+            if (entity == null || entity.travelMode == null || "NONE".equals(entity.travelMode)) {
+                return;
+            }
+            // 只读快照缓存展示（不在首页打外部请求）：缓存命中才展示 ETA 行
+            String routeKey = trafficRouteKey(context, wiring, entity);
+            if (routeKey == null) {
+                return;
+            }
+            com.wjh.wakewise.data.local.TrafficSnapshotEntity snapshot =
+                    db.trafficSnapshotDao().findFresh(routeKey, System.currentTimeMillis());
+            if (snapshot == null) {
+                return;
+            }
+            TrafficDto traffic = new TrafficDto();
+            traffic.mode = snapshot.travelMode;
+            traffic.etaP50Minutes = (snapshot.etaP50Sec + 59) / 60;
+            traffic.etaP90Minutes = snapshot.etaP90Sec == null
+                    ? traffic.etaP50Minutes : (snapshot.etaP90Sec + 59) / 60;
+            traffic.etaSource = "AMAP";
+            dto.traffic = traffic;
+        } catch (Exception ignored) {
+            // traffic 是增强链路
+        }
+    }
+
+    /** 与 CachedEtaSource 同口径的缓存键（起点=家坐标/地址，终点=闹钟坐标/名称）。 */
+    private static String trafficRouteKey(Context context, Wiring wiring,
+                                          com.wjh.wakewise.data.local.AlarmEntity entity) {
+        com.wjh.wakewise.core.model.UserProfile user = wiring.loadProfile(context);
+        if (user == null) {
+            return null;
+        }
+        String origin = user.getHomeLng() != null && user.getHomeLat() != null
+                ? user.getHomeLng().toPlainString() + "," + user.getHomeLat().toPlainString()
+                : null;
+        String destination = entity.destLng != null && entity.destLat != null
+                ? entity.destLng + "," + entity.destLat
+                : null;
+        if (origin == null || destination == null) {
+            return null; // 坐标缺失时需地理编码，首页不触发外部请求
+        }
+        return com.wjh.wakewise.core.travel.RouteKey.of(origin, destination, entity.travelMode);
+    }
+
+    private static void fillWeather(Wiring wiring, UserProfile user, ZoneId zone,
+                                    android.content.Context context, MorningContextDto dto) {
+        try {
+            LocalDate tomorrow = LocalDate.now(zone).plusDays(1);
+            WeatherRisk risk = new CachedWeatherSource(LocalAlarmStore.get(context))
+                    .morningRisk(user, tomorrow, zone);
+            if (!risk.available()) {
+                return;
+            }
+            WeatherDto weather = new WeatherDto();
+            weather.level = risk.level();
+            weather.summary = weatherSummary(risk);
+            weather.suggestions = weatherSuggestions(risk);
+            weather.alert = risk.alertLevel();
+            dto.weather = weather;
+        } catch (Exception ignored) {
+            // 天气是增强链路
+        }
+    }
+
+    private static void fillFirstEvent(Context context, MorningContextDto dto) {
+        try {
+            TomorrowEventFinder.NextEvent event =
+                    TomorrowEventFinder.firstEventTomorrow(context.getApplicationContext());
+            if (event != null) {
+                EventDto firstEvent = new EventDto();
+                firstEvent.title = event.title();
+                firstEvent.locationLabel = event.location();
+                dto.firstEvent = firstEvent;
+            }
+        } catch (Exception ignored) {
+            // 日历是增强链路
+        }
+    }
+
+    private static void fillCalibration(LocalAlarmStore db, MorningContextDto dto) {
+        try {
+            BehaviorLearningEntity wake = db.behaviorLearningDao()
+                    .find(BehaviorLearningEntity.SEGMENT_ALL, BehaviorLearningEntity.FEATURE_WAKE_LATENCY);
+            BehaviorLearningEntity prep = db.behaviorLearningDao()
+                    .find(BehaviorLearningEntity.SEGMENT_ALL, BehaviorLearningEntity.FEATURE_PREP_DURATION);
+            if (wake == null && prep == null) {
+                return;
+            }
+            CalibrationDto calibration = new CalibrationDto();
+            if (wake != null) {
+                calibration.sampleCount = wake.sampleCount;
+                calibration.estimateMinutes = wake.estimate;
+                calibration.algorithmVersion = wake.algorithmVersion;
+            }
+            if (prep != null && prep.sampleCount >= 5) {
+                calibration.prepSampleCount = prep.sampleCount;
+                calibration.prepRatioP50 = prep.estimate;
+            }
+            dto.calibration = calibration;
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String weatherSummary(WeatherRisk risk) {
+        String level = risk.heavy() ? "大雨" : risk.moderate() ? "中雨" : risk.light() ? "小雨" : "无降水";
+        return String.format(java.util.Locale.US, "%s，%.0f°C", level, risk.temperatureC());
+    }
+
+    private static List<String> weatherSuggestions(WeatherRisk risk) {
+        List<String> suggestions = new ArrayList<>();
+        if (risk.heavy()) {
+            suggestions.add("预留雨天的额外通勤时间");
+        } else if (risk.moderate()) {
+            suggestions.add("出门带伞");
+        }
+        if (risk.severeAlert()) {
+            suggestions.add("关注天气预警");
+        }
+        return suggestions;
+    }
+}

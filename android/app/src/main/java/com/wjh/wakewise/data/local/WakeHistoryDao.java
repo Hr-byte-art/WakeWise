@@ -29,7 +29,7 @@ public interface WakeHistoryDao {
     @Update
     int update(WakeHistoryEntity history);
 
-    /** 统计：某时刻起的 SUCCESS/LATE 计数。 */
-    @Query("SELECT COUNT(*) FROM wake_history WHERE scheduledAt >= :sinceMillis AND outcome = :outcome")
-    int countOutcomeSince(long sinceMillis, String outcome);
+    /** 统计：某时刻起的全部记录（调用方按 outcome 聚合）。 */
+    @Query("SELECT * FROM wake_history WHERE scheduledAt >= :sinceMillis ORDER BY scheduledAt DESC")
+    List<WakeHistoryEntity> since(long sinceMillis);
 }

@@ -15,12 +15,10 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.wjh.wakewise.R;
 import com.wjh.wakewise.common.Async;
+import com.wjh.wakewise.data.LocalAlarmStore;
+import com.wjh.wakewise.data.local.AlarmEntity;
 import com.wjh.wakewise.databinding.FragmentAlarmsBinding;
 import com.wjh.wakewise.databinding.ItemAlarmBinding;
-import com.wjh.wakewise.network.ApiClient;
-import com.wjh.wakewise.network.Dtos.AlarmDto;
-import com.wjh.wakewise.network.Dtos.ApiEnvelope;
-import com.wjh.wakewise.network.Dtos.ToggleAlarmRequest;
 import com.wjh.wakewise.sync.PlanSyncWorker;
 
 import java.time.Instant;
@@ -29,8 +27,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
-import retrofit2.Response;
-
+/** 闹钟列表（单机版：Room 本地读写，无网络）。 */
 public class AlarmsFragment extends Fragment {
 
     private static final DateTimeFormatter NEXT_TIME =
@@ -63,36 +60,24 @@ public class AlarmsFragment extends Fragment {
 
     private void load() {
         Async.run(() -> {
-            try {
-                Response<ApiEnvelope<List<AlarmDto>>> response =
-                        ApiClient.api(requireContext()).listAlarms().execute();
-                ApiEnvelope<List<AlarmDto>> body = response.body();
-                List<AlarmDto> alarms = body != null && body.success && body.data != null
-                        ? body.data : new ArrayList<>();
-                Async.main(() -> {
-                    if (binding == null) {
-                        return;
-                    }
-                    binding.swipeRefresh.setRefreshing(false);
-                    binding.txtEmpty.setVisibility(alarms.isEmpty() ? View.VISIBLE : View.GONE);
-                    adapter.submit(alarms);
-                });
-            } catch (Exception e) {
-                Async.main(() -> {
-                    if (binding != null) {
-                        binding.swipeRefresh.setRefreshing(false);
-                        Toast.makeText(requireContext(), R.string.error_network, Toast.LENGTH_SHORT).show();
-                    }
-                });
-            }
+            List<AlarmEntity> alarms = LocalAlarmStore.get(requireContext())
+                    .alarmDao().listAll();
+            Async.main(() -> {
+                if (binding == null) {
+                    return;
+                }
+                binding.swipeRefresh.setRefreshing(false);
+                binding.txtEmpty.setVisibility(alarms.isEmpty() ? View.VISIBLE : View.GONE);
+                adapter.submit(alarms);
+            });
         });
     }
 
     private class AlarmAdapter extends RecyclerView.Adapter<AlarmViewHolder> {
 
-        private final List<AlarmDto> items = new ArrayList<>();
+        private final List<AlarmEntity> items = new ArrayList<>();
 
-        void submit(List<AlarmDto> alarms) {
+        void submit(List<AlarmEntity> alarms) {
             items.clear();
             items.addAll(alarms);
             notifyDataSetChanged();
@@ -126,12 +111,13 @@ public class AlarmsFragment extends Fragment {
             item = itemBinding;
         }
 
-        void bind(AlarmDto alarm) {
+        void bind(AlarmEntity alarm) {
             item.txtName.setText(alarm.name);
-            item.txtDetail.setText(alarm.typeLabel() + " · " + alarm.displayTime()
+            item.txtDetail.setText(typeLabel(alarm) + " · " + displayTime(alarm)
                     + (alarm.destinationLabel == null ? "" : " · " + alarm.destinationLabel));
             item.txtNext.setText(alarm.nextTriggerAt == null ? getString(R.string.alarm_paused)
-                    : getString(R.string.alarm_next, NEXT_TIME.format(Instant.parse(alarm.nextTriggerAt))));
+                    : getString(R.string.alarm_next, NEXT_TIME.format(
+                            Instant.ofEpochMilli(alarm.nextTriggerAt))));
             item.switchEnabled.setOnCheckedChangeListener(null);
             item.switchEnabled.setChecked(alarm.enabled);
             item.switchEnabled.setOnCheckedChangeListener((buttonView, isChecked) ->
@@ -142,15 +128,34 @@ public class AlarmsFragment extends Fragment {
             });
         }
 
-        private void toggle(AlarmDto alarm, boolean enabled) {
+        private String displayTime(AlarmEntity alarm) {
+            if ("ARRIVE_BY".equals(alarm.targetType)) {
+                return "到达 " + hhmm(alarm.targetLocalTime);
+            }
+            return "起床 " + hhmm(alarm.baselineTime);
+        }
+
+        private String hhmm(String time) {
+            return time == null ? "--:--" : time.length() >= 5 ? time.substring(0, 5) : time;
+        }
+
+        private String typeLabel(AlarmEntity alarm) {
+            return "ARRIVE_BY".equals(alarm.targetType) ? "目标到达" : "固定起床";
+        }
+
+        private void toggle(AlarmEntity alarm, boolean enabled) {
             Async.run(() -> {
-                try {
-                    ApiClient.api(requireContext())
-                            .updateAlarm(alarm.id, new ToggleAlarmRequest(alarm.version, enabled))
-                            .execute();
-                    PlanSyncWorker.enqueue(requireContext());
-                } catch (Exception ignored) {
+                AlarmEntity fresh = LocalAlarmStore.get(requireContext())
+                        .alarmDao().findById(alarm.id);
+                if (fresh != null) {
+                    fresh.enabled = enabled;
+                    if (!enabled) {
+                        fresh.nextTriggerAt = null; // 停用即取消排程
+                    }
+                    fresh.updatedAt = System.currentTimeMillis();
+                    LocalAlarmStore.get(requireContext()).alarmDao().update(fresh);
                 }
+                PlanSyncWorker.enqueue(requireContext());
                 Async.main(this::loadReload);
             });
         }
@@ -161,19 +166,18 @@ public class AlarmsFragment extends Fragment {
             }
         }
 
-        private void confirmDelete(AlarmDto alarm) {
+        private void confirmDelete(AlarmEntity alarm) {
             new AlertDialog.Builder(requireContext())
                     .setTitle(R.string.delete_alarm_title)
                     .setMessage(getString(R.string.delete_alarm_message, alarm.name))
                     .setPositiveButton(R.string.delete, (dialog, which) -> {
                         Async.run(() -> {
-                            try {
-                                // 真删除：调后端 DELETE（停用走右侧开关，语义分离）
-                                ApiClient.api(requireContext()).deleteAlarm(alarm.id).execute();
-                                // 同步清掉本地已布防的闹钟，避免删除后端侧仍响铃
-                                PlanSyncWorker.enqueue(requireContext());
-                            } catch (Exception ignored) {
-                            }
+                            LocalAlarmStore store = LocalAlarmStore.get(requireContext());
+                            // 真删除：alarm + rule 级联（历史按 alarmId 保留，行为学习不受影响）
+                            store.alarmDao().deleteById(alarm.id);
+                            store.alarmRuleDao().deleteByAlarmId(alarm.id);
+                            // 清掉本地已布防的闹钟，避免删除后仍响铃
+                            PlanSyncWorker.enqueue(requireContext());
                             Async.main(this::loadReload);
                         });
                     })

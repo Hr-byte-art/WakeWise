@@ -14,14 +14,10 @@ import com.wjh.wakewise.R;
 import com.wjh.wakewise.common.Async;
 import com.wjh.wakewise.data.MorningBriefStore;
 import com.wjh.wakewise.databinding.FragmentHomeBinding;
-import com.wjh.wakewise.network.ApiClient;
-import com.wjh.wakewise.network.ApiErrors;
-import com.wjh.wakewise.network.Dtos.ApiEnvelope;
-import com.wjh.wakewise.network.Dtos.ConfirmRequest;
 import com.wjh.wakewise.network.Dtos.MorningContextDto;
-import com.wjh.wakewise.network.Dtos.PlanViewDto;
-import com.wjh.wakewise.network.Dtos.RevertRequest;
 import com.wjh.wakewise.network.Dtos.WakePlanDto;
+import com.wjh.wakewise.domain.LocalMorningBrief;
+import com.wjh.wakewise.domain.Wiring;
 import com.wjh.wakewise.sync.PlanSyncWorker;
 
 import java.time.Instant;
@@ -59,15 +55,11 @@ public class HomeFragment extends Fragment {
         binding.txtOffline.setVisibility(View.GONE);
         Async.run(() -> {
             try {
-                Response<ApiEnvelope<MorningContextDto>> response =
-                        ApiClient.api(requireContext()).morningContext().execute();
-                ApiEnvelope<MorningContextDto> body = response.body();
-                if (!response.isSuccessful() || body == null || !body.success) {
-                    throw new IllegalStateException("context");
-                }
-                // 落一份缓存，响铃页离线兜底用
-                MorningBriefStore.write(requireContext(), body.data);
-                Async.main(() -> render(body.data));
+                // 单机版：本地聚合（无网络，天气/ETA 走 2h 缓存快照，不在首页打外部请求）
+                MorningContextDto brief = LocalMorningBrief.build(requireContext());
+                // 落一份缓存，响铃页兜底用
+                MorningBriefStore.write(requireContext(), brief);
+                Async.main(() -> render(brief));
             } catch (Exception e) {
                 Async.main(() -> {
                     if (binding != null) {
@@ -174,18 +166,17 @@ public class HomeFragment extends Fragment {
         String planId = plan.planId;
         binding.btnConfirm.setEnabled(false);
         binding.btnRevert.setEnabled(false);
-        String fallback = getString(R.string.error_network);
         Async.run(() -> {
             String failure = null;
             try {
-                Response<ApiEnvelope<PlanViewDto>> response = confirm
-                        ? ApiClient.api(requireContext()).confirmPlan(planId, new ConfirmRequest("RECOMMENDED")).execute()
-                        : ApiClient.api(requireContext()).revertPlan(planId, new RevertRequest("USER_PREFERRED_BASELINE")).execute();
-                if (!response.isSuccessful()) {
-                    failure = ApiErrors.describe(response, "HTTP " + response.code());
+                Wiring wiring = Wiring.get(requireContext());
+                if (confirm) {
+                    wiring.confirm(planId);
+                } else {
+                    wiring.revert(planId);
                 }
             } catch (Exception e) {
-                failure = fallback;
+                failure = e.getMessage() == null ? "操作失败" : e.getMessage();
             }
             String message = failure;
             PlanSyncWorker.enqueue(requireContext());

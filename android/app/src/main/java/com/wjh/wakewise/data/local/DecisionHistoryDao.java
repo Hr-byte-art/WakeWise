@@ -36,4 +36,8 @@ public interface DecisionHistoryDao {
 
     @Query("UPDATE decision_history SET status = :status, updatedAt = :nowMillis WHERE planId = :planId")
     int updateStatus(String planId, String status, long nowMillis);
+
+    /** 统计：某时刻起创建的计划。 */
+    @Query("SELECT * FROM decision_history WHERE createdAt >= :sinceMillis ORDER BY createdAt DESC")
+    List<DecisionHistoryEntity> since(long sinceMillis);
 }
