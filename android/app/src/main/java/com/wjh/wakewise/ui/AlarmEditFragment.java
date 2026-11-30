@@ -146,8 +146,10 @@ public class AlarmEditFragment extends Fragment {
                 persistAlarm(form);
                 PlanSyncWorker.enqueue(requireContext());
                 Async.main(() -> {
-                    if (getActivity() != null) {
-                        getActivity().getOnBackPressedDispatcher().onBackPressed();
+                    // 单机版：编辑页是 replace 进来的、无 backstack，onBackPressed 会直接
+                    // 退出 App——保存后显式回主界面（与设置页返回同款处理）
+                    if (getActivity() instanceof MainActivity main) {
+                        main.showMain();
                     }
                 });
             } catch (Exception e) {

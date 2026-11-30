@@ -21,4 +21,8 @@ public interface WeatherSnapshotDao {
     /** 主动刷新前清掉本窗口旧快照（TTL 内也作废，保证看到最新预报）。 */
     @Query("DELETE FROM weather_cache WHERE city = :city AND forecastTime = :forecastTimeMillis")
     int deleteFor(String city, long forecastTimeMillis);
+
+    /** 换城市：旧城市的快照整体作废，避免展示错城天气。 */
+    @Query("DELETE FROM weather_cache")
+    int deleteAll();
 }

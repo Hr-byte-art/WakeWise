@@ -175,4 +175,13 @@
     <string name="widget_title_placeholder">穿搭建议</string>
     <string name="widget_detail_placeholder">正在获取天气…</string>
     <string name="widget_description">晨间天气穿搭与出行提示</string>
+    <string name="me_set_city">设置城市（天气来源）</string>
+    <string name="me_city_dialog_title">设置城市</string>
+    <string name="me_city_dialog_hint">如：北京、上海、广州</string>
+    <string name="me_city_saved">城市已保存：%1$s</string>
+    <string name="me_city_empty">城市不能为空</string>
+    <string name="me_city_button">城市：%1$s（点击修改）</string>
+    <string name="me_recompute">立即重算明早计划</string>
+    <string name="me_recompute_running">正在重算…</string>
+    <string name="me_recompute_done">已重算 %1$d 个目标，刷新首页查看</string>
 </resources>

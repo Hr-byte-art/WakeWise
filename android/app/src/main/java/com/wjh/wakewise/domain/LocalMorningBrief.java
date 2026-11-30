@@ -75,8 +75,16 @@ public final class LocalMorningBrief {
     }
 
     private static void fillPlan(Context context, Wiring wiring, LocalAlarmStore db, MorningContextDto dto) {
-        for (OfflineDecisionOrchestrator.PlanRow row : wiring.pending()) {
-            if ("ARMED".equals(row.status()) || "DISPATCHING".equals(row.status())) {
+        // 首页要展示"待确认的计划"（PROPOSED）——pending() 只含 DISPATCHING，故并查两类
+        java.util.List<OfflineDecisionOrchestrator.PlanRow> candidates =
+                new java.util.ArrayList<>(wiring.pending());
+        candidates.addAll(wiring.store.findPlansByStatus("PROPOSED"));
+        candidates.addAll(wiring.store.findPlansByStatus("ARMED"));
+        candidates.sort(java.util.Comparator.comparing(
+                OfflineDecisionOrchestrator.PlanRow::createdAt).reversed());
+        for (OfflineDecisionOrchestrator.PlanRow row : candidates) {
+            if ("PROPOSED".equals(row.status()) || "DISPATCHING".equals(row.status())
+                    || "ARMED".equals(row.status())) {
                 WakePlanDto plan = new WakePlanDto();
                 plan.planId = row.planId();
                 plan.wakeAt = row.recommendedAt().toString();
@@ -84,6 +92,7 @@ public final class LocalMorningBrief {
                 plan.deltaMinutes = row.deltaMinutes();
                 plan.explanation = row.explanation();
                 plan.requiresConfirmation = "PROPOSED".equals(row.status());
+                // PROPOSED 的 delta 归因也要展示（待确认卡片里解释为什么调整）
                 // 建议出门：推荐唤醒 + 起床延迟 P90 + 准备 P50（引擎同口径）
                 AlarmRule rule = wiring.store.findRuleByAlarmId(row.alarmId());
                 if (rule != null) {

@@ -63,14 +63,52 @@ public class MeFragment extends Fragment {
                              @Nullable Bundle savedInstanceState) {
         binding = FragmentMeBinding.inflate(inflater, container, false);
         binding.btnHomeAddress.setOnClickListener(v -> promptHomeAddress());
+        binding.btnCity.setOnClickListener(v -> promptCity());
         binding.btnSettings.setOnClickListener(v -> {
             if (getActivity() instanceof MainActivity main) {
                 main.openSettings();
             }
         });
-        binding.btnLogout.setOnClickListener(v -> Toast.makeText(requireContext(),
-                "单机版无账号体系，无需退出", Toast.LENGTH_SHORT).show());
+        binding.btnRecompute.setOnClickListener(v -> recomputeNow());
         return binding.getRoot();
+    }
+
+    /**
+     * 手动触发一次夜间评估（单机版应急/调试入口）：
+     * 遍历启用目标逐个 evaluateAndPropose，然后重排布防。
+     * 单目标失败隔离，与 NightlyPlanWorker 同语义。
+     */
+    private void recomputeNow() {
+        Toast.makeText(requireContext(), R.string.me_recompute_running, Toast.LENGTH_SHORT).show();
+        Async.run(() -> {
+            Wiring wiring = Wiring.get(requireContext());
+            com.wjh.wakewise.core.model.UserProfile profile = wiring.loadProfile(requireContext());
+            java.util.List<com.wjh.wakewise.core.model.Alarm> alarms =
+                    com.wjh.wakewise.data.local.CoreMappers.toCoreList(
+                            com.wjh.wakewise.data.LocalAlarmStore.get(requireContext())
+                                    .alarmDao().listAll());
+            int done = 0;
+            for (com.wjh.wakewise.core.model.Alarm alarm : alarms) {
+                if (!alarm.isEnabled()) {
+                    continue;
+                }
+                try {
+                    if (wiring.evaluateAndPropose(alarm, profile, "MANUAL") != null) {
+                        done++;
+                    }
+                } catch (Exception ignored) {
+                    // 单目标失败隔离
+                }
+            }
+            int count = done;
+            com.wjh.wakewise.sync.PlanSyncWorker.enqueue(requireContext());
+            Async.main(() -> {
+                if (binding != null) {
+                    Toast.makeText(requireContext(),
+                            getString(R.string.me_recompute_done, count), Toast.LENGTH_LONG).show();
+                }
+            });
+        });
     }
 
     @Override
@@ -94,6 +132,9 @@ public class MeFragment extends Fragment {
         int level = Math.max(0, Math.min(levels.length - 1, profile.getAutomationLevel()));
         binding.txtAutomation.setText(getString(R.string.me_automation, levels[level]));
         currentHomeAddress = profile.getHomeAddress();
+        binding.btnCity.setText(profile.getCity() == null || profile.getCity().isBlank()
+                ? getString(R.string.me_set_city)
+                : getString(R.string.me_city_button, profile.getCity()));
         renderHomeAddress();
     }
 
@@ -106,6 +147,48 @@ public class MeFragment extends Fragment {
             case CONSERVATIVE -> getString(R.string.me_risk_conservative);
             case SLEEP_FIRST -> getString(R.string.me_risk_sleep_first);
         };
+    }
+
+    /** 城市设置：天气数据的位置来源；保存后触发本地重排（刷新天气快照）。 */
+    private void promptCity() {
+        com.wjh.wakewise.core.model.UserProfile current =
+                Wiring.get(requireContext()).loadProfile(requireContext());
+        EditText input = new EditText(requireContext());
+        input.setHint(R.string.me_city_dialog_hint);
+        input.setText(current.getCity() == null ? "" : current.getCity());
+        input.setPadding(48, 24, 48, 24);
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.me_city_dialog_title)
+                .setView(input)
+                .setPositiveButton(R.string.save, (d, w) -> saveCity(input.getText().toString().trim()))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void saveCity(String city) {
+        if (city.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.me_city_empty, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Async.run(() -> {
+            Wiring wiring = Wiring.get(requireContext());
+            com.wjh.wakewise.core.model.UserProfile profile = wiring.loadProfile(requireContext());
+            profile.setCity(city);
+            wiring.saveProfile(requireContext(), profile);
+            // 换城市：旧城市天气快照整体作废（否则首页仍显示旧城天气）
+            com.wjh.wakewise.data.LocalAlarmStore.get(requireContext())
+                    .weatherSnapshotDao().deleteAll();
+            Async.main(() -> {
+                if (binding == null) {
+                    return;
+                }
+                binding.btnCity.setText(getString(R.string.me_city_button, city));
+                Toast.makeText(requireContext(), getString(R.string.me_city_saved, city),
+                        Toast.LENGTH_SHORT).show();
+                // 触发一次本地重排：天气快照作废重拉 + 评估计划
+                com.wjh.wakewise.sync.PlanSyncWorker.enqueue(requireContext());
+            });
+        });
     }
 
     /** 常驻地址（家）设置：手动输入（留空清除）+ 定位当前位置（坐标选点）。 */

@@ -140,11 +140,16 @@ public class HomeFragment extends Fragment {
             binding.cardOutfit.setVisibility(View.GONE);
         }
 
-        if (context.weather != null) {
-            binding.txtWeather.setText(context.weather.summary);
-            String suggestion = context.weather.suggestions == null || context.weather.suggestions.isEmpty()
+        if (context.weather != null || context.traffic != null) {
+            binding.cardWeather.setVisibility(View.VISIBLE);
+            binding.txtWeather.setText(context.weather == null ? "" : context.weather.summary);
+            String suggestion = context.weather == null
+                    || context.weather.suggestions == null
+                    || context.weather.suggestions.isEmpty()
                     ? "" : " · " + String.join("、", context.weather.suggestions);
             binding.txtSuggestion.setText(suggestion);
+        } else {
+            binding.cardWeather.setVisibility(View.GONE);
         }
         if (context.traffic != null && context.traffic.etaP50Minutes > 0) {
             String line = getString(R.string.home_traffic, context.traffic.etaP50Minutes,
