@@ -3,7 +3,7 @@ package com.wjh.wakewise.domain;
 import com.wjh.wakewise.data.LocalAlarmStore;
 import com.wjh.wakewise.data.local.DecisionHistoryEntity;
 import com.wjh.wakewise.data.local.WakeHistoryEntity;
-import com.wjh.wakewise.network.Dtos.WeeklyStatsDto;
+import com.wjh.wakewise.data.LocalDtos.WeeklyStatsDto;
 
 import java.time.DayOfWeek;
 import java.time.Instant;

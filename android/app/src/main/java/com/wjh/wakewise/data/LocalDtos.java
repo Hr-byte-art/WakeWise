@@ -1,0 +1,81 @@
+package com.wjh.wakewise.data;
+
+import java.util.List;
+
+/**
+ * 本地数据形状（原 network/Dtos 精简：只保留单机版 UI 与简报实际消费的部分）。
+ * 这些类同时作为 Room 缓存（MorningBriefCache）的 Gson 序列化载体，
+ * 字段名变更会破坏已缓存数据——改字段需同步提高 DB version。
+ */
+public final class LocalDtos {
+
+    private LocalDtos() {
+    }
+
+    /** 晨间简报（本地聚合结果；首页/响铃页/缓存共用）。 */
+    public static class MorningContextDto {
+        public String date;
+        public WakePlanDto wakePlan;
+        public WeatherDto weather;
+        public TrafficDto traffic;
+        public EventDto firstEvent;
+        public String updatedAt;
+        public CalibrationDto calibration;
+
+        // ---- 单机版本地字段（不参与任何序列化协议）----
+        /** 穿搭与出行建议（天气可用时才有）。 */
+        public com.wjh.wakewise.core.weather.OutfitAdvisor.Result outfit;
+        /** 原始天气风险（首页渲染体感/风力明细用）。 */
+        public com.wjh.wakewise.core.weather.WeatherRisk weatherRisk;
+    }
+
+    /** 行为学习校准信息（无记录时为空；prep 两项为准备时长比率校准，可空）。 */
+    public static class CalibrationDto {
+        public int sampleCount;
+        public double estimateMinutes;
+        public String algorithmVersion;
+        public Integer prepSampleCount;
+        public Double prepRatioP50;
+    }
+
+    /** 计划视图（首页/响铃页展示）。 */
+    public static class WakePlanDto {
+        public String wakeAt;
+        public String leaveBy;
+        public String arriveBy;
+        public String planId;
+        public Integer deltaMinutes;
+        public String explanation;
+        public Boolean requiresConfirmation;
+    }
+
+    public static class WeatherDto {
+        public String summary;
+        public String level;
+        public String alert;
+        public List<String> suggestions;
+    }
+
+    public static class TrafficDto {
+        public String mode;
+        public int etaP50Minutes;
+        public int etaP90Minutes;
+        public String etaSource;
+        public String status;
+    }
+
+    public static class EventDto {
+        public String title;
+        public String startAt;
+        public String locationLabel;
+    }
+
+    /** 周统计（LocalStats 聚合结果）。 */
+    public static class WeeklyStatsDto {
+        public double onTimeRate;
+        public int trackedMornings;
+        public double averageAdjustmentMinutes;
+        public double recommendationAcceptanceRate;
+        public List<String> topRiskFactors;
+    }
+}

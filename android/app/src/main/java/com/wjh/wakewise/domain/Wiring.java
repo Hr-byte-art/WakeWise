@@ -10,7 +10,6 @@ import com.wjh.wakewise.core.decision.WakePlan;
 import com.wjh.wakewise.core.model.Alarm;
 import com.wjh.wakewise.core.model.UserProfile;
 import com.wjh.wakewise.data.LocalAlarmStore;
-import com.wjh.wakewise.data.SessionManager;
 
 import java.time.Instant;
 import java.util.List;

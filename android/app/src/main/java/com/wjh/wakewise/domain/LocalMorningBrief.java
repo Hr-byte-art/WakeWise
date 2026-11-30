@@ -12,12 +12,12 @@ import com.wjh.wakewise.core.weather.WeatherRisk;
 import com.wjh.wakewise.data.local.BehaviorLearningEntity;
 import com.wjh.wakewise.data.local.CoreMappers;
 import com.wjh.wakewise.data.LocalAlarmStore;
-import com.wjh.wakewise.network.Dtos.CalibrationDto;
-import com.wjh.wakewise.network.Dtos.EventDto;
-import com.wjh.wakewise.network.Dtos.MorningContextDto;
-import com.wjh.wakewise.network.Dtos.TrafficDto;
-import com.wjh.wakewise.network.Dtos.WakePlanDto;
-import com.wjh.wakewise.network.Dtos.WeatherDto;
+import com.wjh.wakewise.data.LocalDtos.CalibrationDto;
+import com.wjh.wakewise.data.LocalDtos.EventDto;
+import com.wjh.wakewise.data.LocalDtos.MorningContextDto;
+import com.wjh.wakewise.data.LocalDtos.TrafficDto;
+import com.wjh.wakewise.data.LocalDtos.WakePlanDto;
+import com.wjh.wakewise.data.LocalDtos.WeatherDto;
 
 import java.time.Duration;
 import java.time.Instant;

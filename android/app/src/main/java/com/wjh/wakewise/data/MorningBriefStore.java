@@ -3,7 +3,7 @@ package com.wjh.wakewise.data;
 import android.content.Context;
 
 import com.google.gson.Gson;
-import com.wjh.wakewise.network.Dtos.MorningContextDto;
+import com.wjh.wakewise.data.LocalDtos.MorningContextDto;
 
 /**
  * 晨间简报缓存读写：首页与响铃页成功拉取后写入，响铃页网络失败时兜底读取。

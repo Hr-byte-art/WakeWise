@@ -13,9 +13,8 @@ import com.wjh.wakewise.alarm.RingtoneService;
 import com.wjh.wakewise.common.Async;
 import com.wjh.wakewise.data.MorningBriefStore;
 import com.wjh.wakewise.databinding.ActivityAlarmRingBinding;
-import com.wjh.wakewise.network.Dtos.ApiEnvelope;
-import com.wjh.wakewise.network.Dtos.MorningContextDto;
-import com.wjh.wakewise.network.Dtos.WakePlanDto;
+import com.wjh.wakewise.data.LocalDtos.MorningContextDto;
+import com.wjh.wakewise.data.LocalDtos.WakePlanDto;
 
 import java.time.Instant;
 import java.time.LocalTime;
@@ -23,7 +22,6 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
-import retrofit2.Response;
 
 /** 晨间弱认知场景：大目标、少选项、高对比；简报只读不可点，三级兜底（网络 / 缓存 / 中性文案）。 */
 public class AlarmRingActivity extends AppCompatActivity {

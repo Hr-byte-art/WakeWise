@@ -38,6 +38,10 @@ public class WidgetRefreshWorker extends Worker {
     @Override
     public Result doWork() {
         Context context = getApplicationContext();
+        // 桌面没有组件时直接退出：省掉每日任务里的天气拉取（用户移除组件后不再空转）
+        if (!OutfitWidgetProvider.hasWidget(context)) {
+            return Result.success();
+        }
         try {
             Wiring wiring = Wiring.get(context);
             UserProfile user = wiring.loadProfile(context);

@@ -15,7 +15,7 @@ import com.wjh.wakewise.common.Async;
 import com.wjh.wakewise.databinding.FragmentStatsBinding;
 import com.wjh.wakewise.data.LocalAlarmStore;
 import com.wjh.wakewise.domain.LocalStats;
-import com.wjh.wakewise.network.Dtos.WeeklyStatsDto;
+import com.wjh.wakewise.data.LocalDtos.WeeklyStatsDto;
 
 import java.util.Locale;
 
