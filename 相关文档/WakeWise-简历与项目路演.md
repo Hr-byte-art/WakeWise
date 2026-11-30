@@ -2,25 +2,34 @@
 
 > 使用前请将方括号中的内容替换为真实数据。没有验证的数据不要写进简历；面试时应明确区分“已实现”“已设计”和“规划中”。
 
-## 0. 实现状态速览（2026-10-29，随代码更新，面试前先看这张表）
+## 0. 实现状态速览（2026-11-30，随代码更新，面试前先看这张表）
+
+> **架构现状：已从「Spring Boot 后端 + Android 客户端」改造为免服务器单机 App**（2026-11-30）。
+> 算法层逐字节移植进 App 的 `core/` 纯逻辑层（后端测试原样回放为 JUnit），
+> 存储 MySQL→Room、网络 RestClient→OkHttp、调度 Quartz→WorkManager，
+> 装 APK 即用、无需部署。`backend/` 实现完整保留可并存。唯一放弃的能力是多端同步。
+> 130 个单元测试全绿。
 
 | 宣称的能力 | 状态 | 说明 |
 |---|---|---|
-| 分位数决策引擎（P50/P90、风险偏好、硬约束、归因、modelVersion 审计） | ✅ 已实现 | `DecisionEngine`，确定性可回放，校准参与时标注 `+CAL(n=N)` / `+PREP(n=N)` |
-| 关键任务可靠性（ACK 状态机、outbox 补报、开机重排、离线兜底） | ✅ 已实现 | 新计划未 ACK 旧计划不下线；设备时钟偏差双层治理（端侧 Date 头 offset 校正 + 服务端 occurredAt 可信窗口夹取） |
+| 分位数决策引擎（P50/P90、风险偏好、硬约束、归因、modelVersion 审计） | ✅ 已实现 | `core.decision.DecisionEngine`，确定性可回放（16 个后端测试原样回放），校准参与时标注 `+CAL(n=N)` / `+PREP(n=N)` |
+| 关键任务可靠性（ACK 状态机、开机重排、离线兜底） | ✅ 已实现 | 单机版全链路本地：WorkManager 夜间评估 → AlarmManager 精确布防 → 事件直写本地（幂等去重 + occurredAt 消毒）；新计划未 ACK 旧计划不下线 |
+| 免服务器单机运行 | ✅ 已实现（2026-11-30） | 决策/行为学习/状态机全在端上；天气 Open-Meteo 与高德/LLM 由 App 直连 HTTPS，BYOK key 存 Android Keystore 加密 |
+| 今日穿搭 · 出行提示 | ✅ 已实现（2026-11-30） | 体感 7 档衣着 + 蒲福风级 8 档 + 降水 3 档；首页卡片 + 2x2 桌面小组件（每日 04:57 自动联网刷新） |
 | 行为学习 | ✅ 一期已实现 | 起床延迟 SHRINK_V1 + 准备时长比率 PREP_SHRINK_V1 收缩估计（均 ≥5 样本生效，后者消费 USER_LEFT_HOME 出门样本）；通勤校准、时间衰减、影子评估为规划 |
-| 晨间简报（API + 响铃页展示 + 离线缓存兜底） | ✅ 已实现 | 出门打卡通知一并落地 |
-| LLM 解释生成（OpenAI 兼容端点可配，模板兜底） | ✅ 已实现 | 自研轻量 RestClient 客户端（非 Spring AI，见 Q3）；三项环境变量留空即纯模板零感知；红线：LLM 只改写文案不算时间 |
+| 晨间简报（本地聚合 + 响铃页展示 + 缓存兜底） | ✅ 已实现 | 单机版由 `LocalMorningBrief` 本地聚合；出门打卡通知一并落地 |
+| LLM 解释生成（OpenAI 兼容端点可配，模板兜底） | ✅ 已实现 | 自研轻量客户端（Spring 版 RestClient / 单机版 OkHttp，非 Spring AI，见 Q3）；单机版在设置页填三项，留空即纯模板零感知；红线：LLM 只改写文案不算时间 |
 | 日历接入（一期） | ✅ 已实现 | Android CalendarProvider 导入明日首个非全天事件自动填目标到达时间/地点（纯端侧、运行时授权、失败只提示）；多日历选择/后台自动读取为规划 |
-| 真实交通 ETA（一期） | ✅ 已实现 | 高德 Web 服务：地址文本→地理编码缓存坐标→按方式路径规划取真实耗时（2h 缓存），`AMAP_KEY` 未配/失败逐字节回落手填分钟；modelVersion 标 `+ETA` 可审计 |
-| 外部服务凭据 BYOK（设置页自带高德 key / LLM 三项） | ✅ 已实现 | V5 per-user 凭据表，api_key AES-256-GCM 加密落库、只写不回显明文；解析链「显式禁用 ＞ 用户级 ＞ 服务端默认 ＞ 关闭」且解析永不抛（红线）；凭据连通性校验、多凭据轮换为规划 |
-| 明早计划可预览（`POST /alarms/{id}/preview`） | ✅ 已实现 | "目标到达"走完整分位数链路；"固定时间"如实返回基线即推荐（delta=0、KEEP_BASELINE），只读不写库、不发通知；Android 编辑页有"预估明早计划"按钮（保存后预览，非草稿预览） |
-| `WAKE_AT` 决策留痕 | ✅ 已实现 | 夜间任务对两类闹钟语义统一：固定时间闹钟同样写 `decision_history`（DISPATCHING / delta=0 / KEEP_BASELINE）+ 刷 `next_trigger_at`，不再只有"目标到达"才有历史记录 |
-| Morning Agent | ⚠️ 部分 | 当前为 Quartz 夜间任务（22:00）+ 自动布防边界判定；无 Spring AI、无工具调用 |
-| 技术栈 | ⚠️ 如实表述 | Java 21 + Spring Boot + MySQL(Flyway) + JWT + Quartz + OpenAI 兼容 LLM 端点（解释文案）+ **原生 Android**(Java/Room/WorkManager)；Spring AI、Redis、RabbitMQ、Docker 为规划 |
+| 真实交通 ETA（一期） | ✅ 已实现 | 高德 Web 服务：地址文本→地理编码缓存坐标→按方式路径规划取真实耗时（2h 缓存），key 未配/失败逐字节回落手填分钟；modelVersion 标 `+ETA` 可审计 |
+| 外部服务凭据 BYOK（设置页自带高德 key / LLM 三项） | ✅ 已实现 | 单机版存 EncryptedSharedPreferences（Android Keystore AES-256-GCM），只写不回显明文；解析链「显式禁用 ＞ 用户配置 ＞ 关闭」且解析永不抛（红线）；服务端版为 V5 per-user 表；凭据连通性校验、多凭据轮换为规划 |
+| 明早计划可预览 | ✅ 已实现 | 单机版直接调本地引擎（不落库）；服务端版 `POST /alarms/{id}/preview`（保存后预览）；"固定时间"如实返回基线即推荐（delta=0、KEEP_BASELINE） |
+| `WAKE_AT` 决策留痕 | ✅ 已实现 | 两类闹钟语义统一：固定时间闹钟同样写 decision_history（DISPATCHING / delta=0 / KEEP_BASELINE）+ 刷下次触发时间 |
+| Morning Agent | ⚠️ 部分 | 单机版为 WorkManager 6h 周期评估 + 自动布防边界判定（服务端版为 Quartz 22:00）；无 Spring AI、无工具调用 |
+| 技术栈 | ✅ 如实表述 | **原生 Android（Java 17 + Room + WorkManager + AppWidget）为核心运行时**；算法层纯 Java 可 JUnit 直测；外部服务 Open-Meteo / OpenAI 兼容端点 / 高德（均 App 直连 HTTPS）；服务端形态另有 Java 21 + Spring Boot + MySQL(Flyway) + Quartz + JWT 的完整实现；Spring AI、Redis、RabbitMQ、Docker 为规划 |
 | MCP 工具沙箱、自然语言提案 | ❌ 规划 | 决策引擎与解释层均已留端口 |
 
 本文第 2、4 节部分段落按“设计终态”撰写，与当前代码的差异处均以（规划）/（已实现）就地标注。
+涉及“后端 / 服务端 / API”的表述均以服务端形态为背景；单机版的等价实现见 README「技术栈（免服务器单机版）」与目录结构中 `core/`、`domain/` 两包。
 
 ## 1. 一句话项目描述
 

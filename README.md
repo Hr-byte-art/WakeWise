@@ -7,17 +7,19 @@ WakeWise 不是一个"根据天气提前几分钟"的闹钟，而是一套晨间
 
 产品设计、API 契约与数据库设计见 [`相关文档/`](./相关文档/)。
 
-## 技术栈（当前重写版）
+## 技术栈（免服务器单机版）
 
 | 层 | 技术 | 说明 |
 |---|---|---|
 | 客户端 | **原生 Android（Java 17 + XML + ViewBinding）** | 精确闹钟、全屏响铃、开机重排、离线兜底 |
-| 后端 | **Spring Boot 3.3 + Java 21**（模块化单体） | 决策引擎、可靠性链路、Quartz 夜间任务 |
-| 存储 | MySQL 8（Flyway 迁移） | 事务与审计数据 |
-| 外部数据 | Open-Meteo（天气，免 Key）；LLM 文案（OpenAI 兼容端点，可选）；高德路径规划（可选） | 失败自动降级 |
-| 认证 | JWT（Spring Security） | MVP 简化实现 |
+| 决策与存储 | **App 内置 `core/` 纯逻辑层 + Room(SQLite)** | 决策引擎、行为学习、状态机全部跑在端上，无需部署任何服务 |
+| 后台调度 | WorkManager（夜间评估 6h 周期 + 桌面组件每日 04:57） | 替代原 Quartz 夜间任务 |
+| 外部数据 | Open-Meteo（天气，免 Key，含体感/风力）；LLM 文案（OpenAI 兼容端点，可选）；高德路径规划（可选） | App 直连公网 HTTPS，失败自动降级 |
+| 凭据 | BYOK 本地存储（EncryptedSharedPreferences / Android Keystore） | 用户自带 LLM / 高德 key，AES-256-GCM 加密 |
 
-> 注：这是**推倒重写**后的版本。旧版（Flutter + Spring Boot）代码仍在 git 历史 `5a510ed` 中可查。
+> **架构变更说明（2026-11-30）**：项目已从「Spring Boot 后端 + Android 客户端」改造为**单机 App**——算法层原样移植进 App（`core/` 包，与后端逐字节一致并有测试回放），数据层 MySQL→Room，网络层 RestClient→OkHttp，调度 Quartz→WorkManager。**安装 APK 即可使用，无需部署服务器**。唯一放弃的能力是多端同步（数据仅在本机）。
+>
+> `backend/` 的 Spring Boot 实现完整保留在仓库中（未删除），可作为服务端形态继续使用或作为算法参照。旧版（Flutter + Spring Boot）代码在 git 历史 `5a510ed` 中可查。
 
 ## 目录结构
 
@@ -42,21 +44,49 @@ WakeWise/
 │           ├── history/     # 晨间执行历史
 │           ├── notification/# 站内通知
 │           └── feedback/    # 反馈
-└── android/             # 原生 Android 客户端
+└── android/             # 原生 Android 客户端（单机版主体）
     └── app/src/main/java/com/wjh/wakewise/
-        ├── alarm/           # AlarmManager 精确调度、响铃前台服务、开机重排
+        ├── core/            # 纯逻辑层（无 Android/框架依赖，JUnit 直测）
+        │   ├── decision/    #   分位数决策引擎 + WakePlan
+        │   ├── behavior/    #   SHRINK_V1 / PREP_SHRINK_V1 估计器
+        │   ├── history/     #   事件状态机 + occurredAt 消毒
+        │   ├── weather/     #   Open-Meteo 客户端 + 晨间聚合 + OutfitAdvisor 穿搭建议
+        │   ├── travel/      #   高德客户端 + 响应解析 + 缓存键
+        │   ├── ai/          #   解释生成端口（LLM 改写 + 确定性模板兜底）
+        │   ├── alarm/       #   重复规则
+        │   ├── model/       #   Alarm / AlarmRule / UserProfile
+        │   └── common/      #   ULID
+        ├── data/local/      # Room 八表（闹钟/规则/睡眠记录/决策历史/事件/行为学习/天气缓存/交通缓存）
+        ├── data/            # 已布防闹钟缓存、晨间简报缓存、本地库装配
+        ├── domain/          # 单机版编排层
+        │   ├── OfflineDecisionOrchestrator  # 决策编排（六端口可测）
+        │   ├── RoomStore / CachedWeatherSource / CachedEtaSource / PrefsByokSource / LocalNotifier
+        │   ├── LocalMorningBrief / LocalStats  # 晨间简报 / 周统计本地聚合
+        │   └── Wiring         # 总装入口 + 事务门面 + 本地画像
+        ├── alarm/           # AlarmManager 精确调度、响铃前台服务、开机重排、事件本地写
         ├── calendar/         # CalendarProvider 明日首个事件读取（导入闹钟）
-        ├── sync/            # 计划同步 Worker（pending → 调度 → ACK）
-        ├── data/            # Room 本地缓存 + outbox 事件
-        ├── network/         # Retrofit 接口
-        └── ui/              # 登录 / 首页 / 闹钟 / 统计 / 全屏响铃页
+        ├── sync/            # NightlyPlanWorker 夜间评估、PlanSyncWorker 本地排程
+        ├── widget/          # 桌面穿搭小组件（AppWidget + 每日刷新）
+        ├── network/         # 服务端版残留（单机版不再调用，保留供后端版使用）
+        └── ui/              # 首页 / 闹钟 / 统计 / 设置 / 我的 / 全屏响铃页
 ```
 
 ## 快速启动
 
-### 后端
+### Android（单机版，推荐）
 
-要求：JDK 21、Maven 3.9+、本地 MySQL 8。
+要求：Android Studio（Ladybug+，AGP 8.5）或 JDK 17 + Gradle Wrapper。
+
+```bash
+cd android
+./gradlew assembleDebug        # 产物：app/build/outputs/apk/debug/app-debug.apk
+```
+
+安装 APK 即可用，**无需任何服务器**。首次使用在「我的」页填城市（如"北京"）以启用天气；可选在设置页填自己的 LLM / 高德 key。
+
+### 后端（可选，服务端形态）
+
+`backend/` 保留完整的 Spring Boot 实现，如需服务端形态：
 
 ```bash
 cd backend
@@ -81,11 +111,16 @@ MYSQL_USER=root MYSQL_PASSWORD=你的密码 mvn spring-boot:run
   红线：LLM 只做文案改写（提示词只含引擎算好的事实，禁止编造/推算时间），失败/超时/空白输出一律即时回落模板——AI 可以失败，闹钟不能。
 - **真实交通 ETA（可选，默认关闭）**：`AMAP_KEY`（高德 Web 服务 key）+ App 统计页设置"常驻地址（家）"，闹钟目的地照旧填地址文本；三者齐备后通勤分钟来自高德路径规划（按出行方式选步行/骑行/公交/驾车），失败回落手填分钟。
 
-### Android 客户端
+### Android 使用流程（单机版）
 
-1. 用 Android Studio（Ladybug+，AGP 8.5）打开 `android/` 目录，或直接运行 `./gradlew assembleDebug`——仓库已包含 Gradle Wrapper（8.7）。
-2. 后端地址默认 `http://10.0.2.2:8080/api/v1/`（模拟器访问宿主机）；真机调试请在 `data/SessionManager.java` 中改成电脑局域网 IP。明文 http 仅 debug 构建允许（见 `networkSecurityConfig`），release 包需 https 后端地址。
-3. 模拟器/真机运行：注册账号（城市填中文如"北京"即可触发真实天气）→ 新建"目标到达"闹钟 → 首页查看决策计划 → 确认/恢复。编辑页可点"从日历导入明日首个日程"自动填时间（需授权读取日历；模拟器日历需先建一条明日非全天事件），也可点"预估明早计划"当场看一遍明天会被怎么安排（"目标到达"闹钟出分位数推荐，"固定时间"闹钟会如实告诉你基线即推荐）。
+1. 安装 APK → 直接进入主界面（**无注册登录**，数据仅在本机）。
+2. 「我的」页填城市（如"北京"）与常驻地址——城市用于天气，常驻地址用于通勤 ETA；可选「定位当前位置」自动取坐标。
+3. 设置页可选填自己的 LLM 三项（文案改写）与高德 key（真实通勤），
+   key 加密存 Android Keystore，不填则分别回落确定性模板 / 手填通勤分钟。
+4. 新建"目标到达"闹钟（编辑页可"从日历导入"明日首个日程、可"预估明早计划"当场看推荐）。
+5. 首页进入时主动拉一次天气，展示：明早唤醒时间 / 调整原因 / 天气 / **今日穿搭与出行提示**。
+6. 桌面可加 2x2「知晨 · 穿搭」小组件——每天 04:57 自动联网刷新，也可点"刷新"手动更新。
+7. 夜间 WorkManager 周期评估 → 本地 AlarmManager 精确布防 → 全屏响铃 → 关闭/贪睡/出门打卡 → 行为学习自动校准。
 
 ## 核心设计
 
@@ -105,18 +140,19 @@ CandidateWakeTime = D − Quantile(RequiredTime, q)
 ### 可靠性链路（AI 可以失败，闹钟不能）
 
 ```
-夜间任务/手动评估 → WakePlan(PROPOSED/DISPATCHING)
+WorkManager 周期评估 → WakePlan(PROPOSED/DISPATCHING)，落 Room decision_history
   → 用户确认（L2 且高置信度可自动）→ DISPATCHING
-  → 客户端 GET /device-plans/pending → 端侧精确调度 → 先建新后删旧 → POST ack → ARMED
-  → 响铃/关闭/贪睡 → POST /device-events（失败落 outbox 补报）
+  → 本地 ACK → AlarmManager 精确布防 → 先建新后删旧 → ARMED
+  → 响铃/关闭/贪睡 → LocalEventReporter 直写本地（消毒 + 状态迁移 + 幂等去重）
   → 关闭后可"出门打卡"（USER_LEFT_HOME）→ 触发准备时长比率校准（PREP_SHRINK_V1）
 ```
 
 - 新计划未 ACK 前，旧计划永不下线；同闹钟 ACK 成功后旧计划才标记 SUPERSEDED。
-- 网络中断：客户端开机从 Room 缓存重排闹钟（不依赖云端）；事件进 outbox 补报。
+- 全程本地：无网络也能完成评估、布防、响铃、打卡与校准（天气/ETA/LLM 只是增强）。
 - 天气/外部 API 失败：置信度降级、继续用基准计划，不阻塞响铃。
+- 天气快照 2h TTL 缓存；首页主动刷新会作废旧快照，响铃页/组件只读缓存不打网络。
 
-### API 一览（`/api/v1`，统一 `{success,data,traceId,timestamp}` 响应）
+### API 一览（`/api/v1`，服务端形态专用；单机版不经 HTTP，逻辑等价地走 `OfflineDecisionOrchestrator`）
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -139,15 +175,35 @@ CandidateWakeTime = D − Quantile(RequiredTime, q)
 
 ## 已知限制（诚实清单）
 
-- iOS：客户端为原生 Android，暂无 iOS 版本（旧 Flutter 端可从 git 历史恢复参考）。
-- 交通 ETA（一期已实装）：高德 Web 服务 API——常驻地址（家）与闹钟目的地做地理编码缓存坐标，按出行方式路径规划取真实耗时替换手填通勤分钟（2 小时缓存，`AMAP_KEY` 环境变量配置，未配置/失败回落手填）；modelVersion 标注 `+ETA`，晨间简报 traffic 带 `etaSource`。多方式组合策略与实时路况为规划。
-- 行为学习（第一期已实装）：起床延迟先验按 `wake_history` 真实数据校准（SHRINK_V1 收缩估计，≥5 个有效样本生效，首页显示"已根据最近 N 次起床记录校准"）；准备时长按出门样本（`leftHomeAt - dismissedAt`）比率校准（PREP_SHRINK_V1：实际准备 ÷ 用户设定，收缩向"信任设置"的 1.0，≥5 个有效样本生效，modelVersion 标注 `+PREP(n=N)`，首页显示约设定的几倍）；通勤时长仍用用户设置值（真实 ETA 生效时除外）；设备事件 `occurredAt` 已做双层时钟偏差治理——端侧从响应 Date 头学习服务器偏移并校正上报，服务端夹取到 [计划创建−1min, now+2min]、解析失败兜底为接收时刻（绝不拒收，保证 outbox 能排空）。
-- LLM 解释文案：已实装 OpenAI 兼容可配置客户端（`LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL` 三项留空即纯模板、零感知）；自研轻量 RestClient 客户端而非 Spring AI（Spring AI 1.0 官方仅支持 Boot 3.4+，本项目钉在 Boot 3.3，接口留有替换位）。
-- 外部服务凭据（BYOK，已实装）：App 设置页可自带高德 key 与 LLM 三项（V5 `user_credential` 表，api_key AES-256-GCM 加密落库、接口只写不回显明文），解析链「用户显式禁用 ＞ 用户级 ＞ 服务端默认（环境变量）＞ 关闭」，且凭据解析永不抛、失败回落服务端默认，不影响闹钟主链路；`traffic_cache` 路径快照跨用户共享（ETA 是路线属性，省配额，有意决策）；`BYOK_ENC_KEY` 生产必须环境变量注入强随机值，换钥后旧密文自动失效回落、需用户重存。凭据连通性校验、多凭据轮换为规划。
-- 日历接入（一期已实装）：闹钟编辑页可"从日历导入"明日首个非全天日历事件，自动填目标到达时间（名称/地点为空时一并带上；运行时申请 READ_CALENDAR，拒绝或无日程只提示、不影响手动建闹钟）；多日历账户选择、后台自动读取为规划。
-- 编辑页"预估明早计划"是**保存后预览**：它先落库创建/更新闹钟再调预览接口，连点多次会留下多条闹钟记录（MVP 取舍，draft preview 留待后续）。
-- 推送（FCM）为下一阶段工作。
-- `application.yaml` 的 JWT 密钥是开发默认值，生产必须通过环境变量注入强随机密钥。
+> 本节与实际代码同步维护。单机版（2026-11-30 起）的边界如下。
+
+### 架构层面
+
+- **无多端同步**：数据仅存在本机 Room。换机/重装 App 数据不迁移（Room 破坏性迁移会清库，见下）。这是选单机版的唯一功能代价。
+- **单用户**：无注册/登录/多账号；"用户"即本机使用者。原服务端的 JWT / 归属校验在单机版不存在（本地查询天然只查自己）。
+- **Room 破坏性迁移**：开发期约定 `fallbackToDestructiveMigration`——升级 DB version（当前 v4）会清空本地数据，已布防闹钟需重新评估。生产化需补正式迁移。
+- **后端并存**：`backend/` 的 Spring Boot 实现完整保留、可单独运行，但 App 已不再调用它。两套实现共享同一套算法语义（`core/` 由后端逐字节移植 + 测试回放保证），改动算法需两边同步。
+
+### 能力降级（相对服务端形态）
+
+- **LLM 文案默认走模板**：单机版无服务端默认 key，用户不填 LLM 三项即永远是确定性模板（行为正确、只是文案不"活"）。填了走 OpenAI 兼容端点，失败即时回落模板。
+- **高德 ETA 需用户自带 key**：未配置时通勤分钟一直是手填值，`modelVersion` 不带 `+ETA`。
+- **桌面组件依赖系统后台策略**：WorkManager 周期任务在部分国产 ROM（ColorOS/MIUI 等）可能被推迟；组件还有 `updatePeriodMillis` 30 分钟兜底与手动刷新。
+- **首页主动拉天气**：进入首页会拉一次 Open-Meteo（失败静默回落缓存），首次加载比纯读缓存慢约 1-2s。
+- ~~时钟偏差学习~~ **已移除**：原实现从服务器响应 `Date` 头学习偏移，单机版无服务器响应头，改为直接用本机时间；`OccurredAtSanitizer` 兜底自愈逻辑保留。
+
+### 已实装但有限制
+
+- **行为学习**：起床延迟 SHRINK_V1（≥5 有效样本生效）+ 准备时长比率 PREP_SHRINK_V1（≥5 样本生效），首页显示校准提示；`alarm_rule` 无历史版本，历史样本按闹钟"当前"设定折算。通勤时长仍以手填为主（ETA 生效时除外）。
+- **穿搭与出行提示**：`OutfitAdvisor` 纯函数按体感温度 7 档 + 蒲福风级 8 档 + 降水 3 档给建议；风力数据来自 Open-Meteo 的 `wind_speed_10m`/`wind_gusts_10m`，窗口内取最大值；**未做昼夜温差、湿度、紫外线**（Open-Meteo 有字段但未接入）。
+- **日历接入**：编辑页"从日历导入"读明日首个非全天事件；多日历账户选择、后台自动读取为规划。
+- **"预估明早计划"在单机版已不落库**：直接调本地引擎预览（`wiring.preview`），不会留下闹钟记录；服务端形态下仍是"保存后预览"（先建闹钟再查），两套行为不一致。
+- **BYOK 加密**：key 存 EncryptedSharedPreferences（Keystore AES-256-GCM）；加密库初始化失败会降级明文存储（可用性优先）。凭据连通性校验、多凭据轮换为规划。
+- **天气缓存与共享**：2h TTL，按 city + 晨间窗口键控；主动刷新会先作废旧快照以看到最新预报。
+
+### 明确不做
+
+- iOS、FCM 推送、多设备协同——避免误起炉灶。
 
 ## 历史版本
 
