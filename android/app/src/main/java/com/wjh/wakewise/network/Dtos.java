@@ -239,6 +239,12 @@ public final class Dtos {
         public EventDto firstEvent;
         public String updatedAt;
         public CalibrationDto calibration;
+
+        // ---- 单机版本地字段（不参与服务端序列化）----
+        /** 穿搭与出行建议（天气可用时才有）。 */
+        public com.wjh.wakewise.core.weather.OutfitAdvisor.Result outfit;
+        /** 原始天气风险（首页渲染体感/风力明细用）。 */
+        public com.wjh.wakewise.core.weather.WeatherRisk weatherRisk;
     }
 
     /** 行为学习校准信息（后端样本不足时为 null）；prep 两项为准备时长比率校准（可空）。 */

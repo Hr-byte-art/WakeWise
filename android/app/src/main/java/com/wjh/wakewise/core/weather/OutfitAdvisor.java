@@ -1,0 +1,122 @@
+package com.wjh.wakewise.core.weather;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 晨间穿搭与出行建议（纯函数、确定性）：按体感温度分档给出衣着建议，
+ * 再叠加风力、降水、阵风三个维度做提醒。所有阈值集中在本类，便于调整。
+ *
+ * 体感温度优先（apparentTemperature），缺失回落气温；风力取风速与阵风的较大值
+ * （穿衣感受取决于瞬时风感）。
+ */
+public final class OutfitAdvisor {
+
+    /** 一条建议：kind 用于 UI 分组着色，text 直接展示。 */
+    public record Advice(String kind, String text) {
+    }
+
+    /** 建议聚合：title 为卡片标题，items 为分条内容。 */
+    public record Result(String title, String summary, List<Advice> items) {
+
+        public boolean available() {
+            return title != null;
+        }
+
+        public static Result unavailable() {
+            return new Result(null, null, List.of());
+        }
+    }
+
+    public static final String KIND_CLOTHING = "CLOTHING";
+    public static final String KIND_WIND = "WIND";
+    public static final String KIND_RAIN = "RAIN";
+    public static final String KIND_TIP = "TIP";
+
+    private OutfitAdvisor() {
+    }
+
+    public static Result advise(WeatherRisk weather) {
+        if (weather == null || !weather.available()) {
+            return Result.unavailable();
+        }
+        double feels = weather.apparentTemperatureC() > -100
+                ? weather.apparentTemperatureC() : weather.temperatureC();
+        List<Advice> items = new ArrayList<>();
+
+        // 1. 衣着主体：按体感分档
+        Clothing clothing = clothingFor(feels);
+        items.add(new Advice(KIND_CLOTHING, clothing.text));
+
+        // 2. 风力：影响外套厚度与出行体验
+        double wind = Math.max(weather.windSpeedKmh(), weather.windGustKmh());
+        int level = weather.windLevel();
+        if (level >= 6) {
+            items.add(new Advice(KIND_WIND, String.format(Locale.US,
+                    "风力 %d 级（%.0f km/h），注意防风，建议穿防风外套并避开高空坠物区域", level, wind)));
+        } else if (level >= 4) {
+            items.add(new Advice(KIND_WIND, String.format(Locale.US,
+                    "风力 %d 级（%.0f km/h），建议外套选防风款", level, wind)));
+        } else if (level >= 2) {
+            items.add(new Advice(KIND_WIND, String.format(Locale.US, "微风（%.0f km/h），体感舒适", wind)));
+        }
+
+        // 3. 降水：与衣物材质/装备联动
+        if (weather.heavy()) {
+            items.add(new Advice(KIND_RAIN, "较强降水，建议防泼水外套 + 雨伞，鞋选防水款"));
+        } else if (weather.moderate()) {
+            items.add(new Advice(KIND_RAIN, "有中雨，记得带伞，避免浅色鞋"));
+        } else if (weather.light()) {
+            items.add(new Advice(KIND_RAIN, "可能有零星小雨，带把折叠伞更稳妥"));
+        }
+
+        // 4. 附加提示：昼夜温差、极端温度
+        if (feels <= 0) {
+            items.add(new Advice(KIND_TIP, "体感低于冰点，注意保暖防滑"));
+        } else if (feels >= 30) {
+            items.add(new Advice(KIND_TIP, "体感偏热，注意防晒与补水，选透气面料"));
+        } else if (weather.severeAlert()) {
+            items.add(new Advice(KIND_TIP, "有强天气预警，出门前再确认一次天气"));
+        }
+
+        return new Result(clothing.title, clothing.summary, items);
+    }
+
+    /** 体感温度分档（阈值对齐常见穿衣指南；每档含一句话摘要与完整建议）。 */
+    private record Clothing(String title, String summary, String text) {
+    }
+
+    private static Clothing clothingFor(double feels) {
+        if (feels < 0) {
+            return new Clothing("严寒 · 重保暖", "羽绒服 + 厚毛衣 + 围巾手套",
+                    "严寒（体感 " + fmt(feels) + "℃）：羽绒服 + 厚毛衣 + 加绒裤，围巾手套帽子齐全");
+        }
+        if (feels < 8) {
+            return new Clothing("寒冷 · 羽绒", "羽绒服或厚大衣 + 毛衣",
+                    "寒冷（体感 " + fmt(feels) + "℃）：羽绒服或厚大衣 + 毛衣 + 长裤，注意颈部和手部保暖");
+        }
+        if (feels < 14) {
+            return new Clothing("微凉 · 外套", "厚外套 + 长袖内搭",
+                    "微凉（体感 " + fmt(feels) + "℃）：厚外套或风衣 + 长袖内搭，早晚温差大");
+        }
+        if (feels < 19) {
+            return new Clothing("舒适 · 薄外套", "薄外套 + 长袖",
+                    "舒适偏凉（体感 " + fmt(feels) + "℃）：薄外套 + 长袖上衣，可随身带一件");
+        }
+        if (feels < 24) {
+            return new Clothing("舒适 · 单层", "长袖或衬衫即可",
+                    "舒适（体感 " + fmt(feels) + "℃）：长袖单层即可，室内外都合适");
+        }
+        if (feels < 29) {
+            return new Clothing("偏热 · 短袖", "短袖 + 薄长裤",
+                    "偏热（体感 " + fmt(feels) + "℃）：短袖 T 恤 + 薄长裤或裙装，选透气面料");
+        }
+        return new Clothing("炎热 · 清凉", "短袖短裤 + 防晒",
+                "炎热（体感 " + fmt(feels) + "℃）：短袖短裤，注意防晒，多补充水分");
+    }
+
+    private static String fmt(double value) {
+        return String.format(Locale.US, "%.0f", value);
+    }
+}

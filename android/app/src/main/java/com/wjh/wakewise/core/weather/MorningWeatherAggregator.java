@@ -22,6 +22,9 @@ public final class MorningWeatherAggregator {
      */
     public static Optional<Snapshot> aggregate(OpenMeteoClient.HourlyForecast hourly) {
         double tempSum = 0;
+        double apparentSum = 0;
+        double windMax = 0;
+        double gustMax = 0;
         int tempCount = 0;
         double precipProbMax = 0;
         double precipMmTotal = 0;
@@ -32,6 +35,9 @@ public final class MorningWeatherAggregator {
                 continue;
             }
             tempSum += hourly.temperatureC().get(i);
+            apparentSum += hourly.apparentAt(i);
+            windMax = Math.max(windMax, hourly.windAt(i));
+            gustMax = Math.max(gustMax, hourly.gustAt(i));
             tempCount++;
             precipProbMax = Math.max(precipProbMax, hourly.precipProbability().get(i));
             precipMmTotal += hourly.precipMm().get(i);
@@ -44,7 +50,10 @@ public final class MorningWeatherAggregator {
                 round(precipProbMax / 100.0, 4),
                 round(precipMmTotal, 2),
                 codeMax,
-                codeMax >= 95 ? "WARNING" : null));
+                codeMax >= 95 ? "WARNING" : null,
+                round(apparentSum / tempCount, 2),
+                round(windMax, 1),
+                round(gustMax, 1)));
     }
 
     /** 快照 → 决策引擎消费的 WeatherRisk（自 WeatherService.toRisk 移植）。 */
@@ -60,12 +69,21 @@ public final class MorningWeatherAggregator {
                 : WeatherRisk.LEVEL_NONE;
         // 单机版 qualityScore 固定 0.95（后端快照表同值），置信度推导 0.65+0.30×0.95≈0.94
         return new WeatherRisk(true, level, precipProbability, precipMm,
-                snapshot.temperatureC(), snapshot.weatherCode(), snapshot.alertLevel(), 0.95);
+                snapshot.temperatureC(), snapshot.weatherCode(), snapshot.alertLevel(), 0.95,
+                snapshot.apparentTemperatureC(), snapshot.windSpeedKmh(), snapshot.windGustKmh());
     }
 
     /** 晨间窗口聚合快照（Room 侧落库时补 id/city/forecastTime/observedAt/expiresAt）。 */
     public record Snapshot(double temperatureC, double precipProbability, double precipMm,
-                           int weatherCode, String alertLevel) {
+                           int weatherCode, String alertLevel,
+                           double apparentTemperatureC, double windSpeedKmh, double windGustKmh) {
+
+        /** 兼容旧调用点（无体感/风力）。 */
+        public Snapshot(double temperatureC, double precipProbability, double precipMm,
+                        int weatherCode, String alertLevel) {
+            this(temperatureC, precipProbability, precipMm, weatherCode, alertLevel,
+                    temperatureC, 0, 0);
+        }
     }
 
     private static double round(double value, int scale) {

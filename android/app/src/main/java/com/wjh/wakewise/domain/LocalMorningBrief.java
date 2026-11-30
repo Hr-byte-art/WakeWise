@@ -51,7 +51,12 @@ public final class LocalMorningBrief {
         // 1. 下一个计划：同闹钟取最新活跃计划（后端 pending 语义）
         fillPlan(context, wiring, db, dto);
         // 2. 天气（无计划时也展示，对齐后端"明天有闹钟才统计 traffic"的行为）
-        fillWeather(wiring, user, zone, context, dto);
+        WeatherRisk risk = fillWeather(wiring, user, zone, context, dto);
+        // 2.5 穿搭建议（天气可用时；纯函数，无额外网络）
+        if (risk != null && risk.available()) {
+            dto.outfit = com.wjh.wakewise.core.weather.OutfitAdvisor.advise(risk);
+        }
+        dto.weatherRisk = risk;
         // 3. 明日首个日程（本地 CalendarProvider，增强链路）
         fillFirstEvent(context, dto);
         // 4. 校准信息
@@ -132,14 +137,14 @@ public final class LocalMorningBrief {
         return com.wjh.wakewise.core.travel.RouteKey.of(origin, destination, entity.travelMode);
     }
 
-    private static void fillWeather(Wiring wiring, UserProfile user, ZoneId zone,
-                                    android.content.Context context, MorningContextDto dto) {
+    private static WeatherRisk fillWeather(Wiring wiring, UserProfile user, ZoneId zone,
+                                           android.content.Context context, MorningContextDto dto) {
         try {
             LocalDate tomorrow = LocalDate.now(zone).plusDays(1);
             WeatherRisk risk = new CachedWeatherSource(LocalAlarmStore.get(context))
                     .morningRisk(user, tomorrow, zone);
             if (!risk.available()) {
-                return;
+                return null;
             }
             WeatherDto weather = new WeatherDto();
             weather.level = risk.level();
@@ -147,8 +152,10 @@ public final class LocalMorningBrief {
             weather.suggestions = weatherSuggestions(risk);
             weather.alert = risk.alertLevel();
             dto.weather = weather;
+            return risk;
         } catch (Exception ignored) {
             // 天气是增强链路
+            return null;
         }
     }
 
@@ -193,7 +200,12 @@ public final class LocalMorningBrief {
 
     private static String weatherSummary(WeatherRisk risk) {
         String level = risk.heavy() ? "大雨" : risk.moderate() ? "中雨" : risk.light() ? "小雨" : "无降水";
-        return String.format(java.util.Locale.US, "%s，%.0f°C", level, risk.temperatureC());
+        StringBuilder sb = new StringBuilder(String.format(java.util.Locale.US,
+                "%s，%.0f°C（体感 %.0f°C）", level, risk.temperatureC(), risk.apparentTemperatureC()));
+        if (risk.windLevel() >= 2) {
+            sb.append(String.format(java.util.Locale.US, " · 风力 %d 级", risk.windLevel()));
+        }
+        return sb.toString();
     }
 
     private static List<String> weatherSuggestions(WeatherRisk risk) {

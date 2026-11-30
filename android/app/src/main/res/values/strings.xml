@@ -169,4 +169,5 @@
         <item>六</item>
         <item>日</item>
     </string-array>
+    <string name="outfit_card_title">今日穿搭 · 出行提示</string>
 </resources>

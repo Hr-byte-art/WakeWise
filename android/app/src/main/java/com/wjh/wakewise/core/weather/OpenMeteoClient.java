@@ -56,7 +56,30 @@ public class OpenMeteoClient {
                                  List<Double> temperatureC,
                                  List<Integer> precipProbability,
                                  List<Double> precipMm,
-                                 List<Integer> weatherCode) {
+                                 List<Integer> weatherCode,
+                                 List<Double> apparentTemperatureC,
+                                 List<Double> windSpeedKmh,
+                                 List<Double> windGustKmh) {
+
+        /** 兼容旧调用点（无体感/风力数据）。 */
+        public HourlyForecast(List<String> time, List<Double> temperatureC,
+                              List<Integer> precipProbability, List<Double> precipMm,
+                              List<Integer> weatherCode) {
+            this(time, temperatureC, precipProbability, precipMm, weatherCode,
+                    List.of(), List.of(), List.of());
+        }
+
+        double apparentAt(int i) {
+            return i < apparentTemperatureC.size() ? apparentTemperatureC.get(i) : temperatureC.get(i);
+        }
+
+        double windAt(int i) {
+            return i < windSpeedKmh.size() ? windSpeedKmh.get(i) : 0.0;
+        }
+
+        double gustAt(int i) {
+            return i < windGustKmh.size() ? windGustKmh.get(i) : 0.0;
+        }
     }
 
     public Optional<GeoLocation> geocode(String city) {
@@ -91,7 +114,8 @@ public class OpenMeteoClient {
             HttpUrl url = HttpUrl.parse(forecastUrl).newBuilder()
                     .addQueryParameter("latitude", String.valueOf(latitude))
                     .addQueryParameter("longitude", String.valueOf(longitude))
-                    .addQueryParameter("hourly", "temperature_2m,precipitation_probability,precipitation,weather_code")
+                    .addQueryParameter("hourly", "temperature_2m,precipitation_probability,precipitation,"
+                            + "weather_code,apparent_temperature,wind_speed_10m,wind_gusts_10m")
                     .addQueryParameter("timezone", "auto")
                     .addQueryParameter("start_date", date.toString())
                     .addQueryParameter("end_date", date.toString())
@@ -109,7 +133,10 @@ public class OpenMeteoClient {
                     readDoubles(hourly.getAsJsonArray("temperature_2m")),
                     readInts(hourly.getAsJsonArray("precipitation_probability")),
                     readDoubles(hourly.getAsJsonArray("precipitation")),
-                    readInts(hourly.getAsJsonArray("weather_code"))));
+                    readInts(hourly.getAsJsonArray("weather_code")),
+                    readDoubles(hourly.getAsJsonArray("apparent_temperature")),
+                    readDoubles(hourly.getAsJsonArray("wind_speed_10m")),
+                    readDoubles(hourly.getAsJsonArray("wind_gusts_10m"))));
         } catch (Exception e) {
             return Optional.empty();
         }

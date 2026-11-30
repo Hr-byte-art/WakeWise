@@ -165,6 +165,9 @@ public final class CoreMappers {
         e.precipProbability = risk.precipProbability();
         e.precipMm = risk.precipMm();
         e.weatherCode = risk.weatherCode();
+        e.apparentTemperatureC = risk.apparentTemperatureC();
+        e.windSpeedKmh = risk.windSpeedKmh();
+        e.windGustKmh = risk.windGustKmh();
         e.alertLevel = risk.alertLevel();
         e.qualityScore = risk.qualityScore();
         e.expiresAt = nowMillis + ttlMillis;
@@ -180,7 +183,10 @@ public final class CoreMappers {
                 : e.precipProbability >= 0.30 || e.precipMm >= 1.5 ? WeatherRisk.LEVEL_MODERATE
                 : e.precipProbability >= 0.05 || e.precipMm >= 0.2 ? WeatherRisk.LEVEL_LIGHT
                 : WeatherRisk.LEVEL_NONE,
-                e.precipProbability, e.precipMm, e.temperatureC, e.weatherCode, e.alertLevel, e.qualityScore);
+                e.precipProbability, e.precipMm, e.temperatureC, e.weatherCode, e.alertLevel, e.qualityScore,
+                // 老缓存无体感字段时回落气温；风力缺省 0（不产生风力建议）
+                e.apparentTemperatureC > -100 ? e.apparentTemperatureC : e.temperatureC,
+                e.windSpeedKmh, e.windGustKmh);
     }
 
     // ------------------------------------------------------------------ 内部

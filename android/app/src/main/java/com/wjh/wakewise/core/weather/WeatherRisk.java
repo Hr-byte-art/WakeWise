@@ -12,7 +12,13 @@ public record WeatherRisk(
         double temperatureC,
         Integer weatherCode,
         String alertLevel,
-        double qualityScore) {
+        double qualityScore,
+        /** 体感温度（℃）；Data missing 时为 temperatureC 本身。 */
+        double apparentTemperatureC,
+        /** 最大风速（km/h，晨间窗口内最大值）；数据缺失为 0。 */
+        double windSpeedKmh,
+        /** 最大阵风（km/h）；数据缺失为 0。 */
+        double windGustKmh) {
 
     public static final String LEVEL_NONE = "NONE";
     public static final String LEVEL_LIGHT = "LIGHT";
@@ -20,7 +26,27 @@ public record WeatherRisk(
     public static final String LEVEL_HEAVY = "HEAVY";
 
     public static WeatherRisk unavailable() {
-        return new WeatherRisk(false, LEVEL_NONE, 0, 0, 0, null, null, 0.0);
+        return new WeatherRisk(false, LEVEL_NONE, 0, 0, 0, null, null, 0.0, 0, 0, 0);
+    }
+
+    /** 兼容旧调用点的八参构造：体感/风力缺省（不参与穿搭建议）。 */
+    public WeatherRisk(boolean available, String level, double precipProbability, double precipMm,
+                       double temperatureC, Integer weatherCode, String alertLevel, double qualityScore) {
+        this(available, level, precipProbability, precipMm, temperatureC, weatherCode, alertLevel,
+                qualityScore, temperatureC, 0, 0);
+    }
+
+    /** 风力等级（蒲福风级简化：按 km/h 分档，用于穿搭与出行提示）。 */
+    public int windLevel() {
+        double max = Math.max(windSpeedKmh, windGustKmh);
+        if (max >= 62) return 7;   // 大风
+        if (max >= 50) return 6;
+        if (max >= 39) return 5;
+        if (max >= 29) return 4;
+        if (max >= 20) return 3;
+        if (max >= 12) return 2;
+        if (max >= 6) return 1;
+        return 0;
     }
 
     public boolean heavy() {

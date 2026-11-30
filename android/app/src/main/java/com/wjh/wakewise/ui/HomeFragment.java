@@ -117,6 +117,28 @@ public class HomeFragment extends Fragment {
             }
         }
 
+        // 穿搭与出行建议卡片（天气可用时显示；纯本地方案无额外请求）
+        com.wjh.wakewise.core.weather.OutfitAdvisor.Result outfit = context.outfit;
+        if (outfit != null && outfit.available()) {
+            binding.cardOutfit.setVisibility(View.VISIBLE);
+            binding.txtOutfitTitle.setText(outfit.title());
+            binding.txtOutfitSummary.setText(outfit.summary());
+            StringBuilder items = new StringBuilder();
+            for (com.wjh.wakewise.core.weather.OutfitAdvisor.Advice advice : outfit.items()) {
+                if (items.length() > 0) {
+                    items.append('\n');
+                }
+                // 风力/降水/提示行加圆点，主衣着行不加（视觉主次）
+                if (!com.wjh.wakewise.core.weather.OutfitAdvisor.KIND_CLOTHING.equals(advice.kind())) {
+                    items.append("· ");
+                }
+                items.append(advice.text());
+            }
+            binding.txtOutfitItems.setText(items.toString());
+        } else {
+            binding.cardOutfit.setVisibility(View.GONE);
+        }
+
         if (context.weather != null) {
             binding.txtWeather.setText(context.weather.summary);
             String suggestion = context.weather.suggestions == null || context.weather.suggestions.isEmpty()

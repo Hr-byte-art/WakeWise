@@ -34,6 +34,15 @@ public class WeatherSnapshotEntity {
 
     public Integer weatherCode;
 
+    /** 体感温度（℃）。 */
+    public double apparentTemperatureC;
+
+    /** 晨间窗口内最大风速（km/h）。 */
+    public double windSpeedKmh;
+
+    /** 晨间窗口内最大阵风（km/h）。 */
+    public double windGustKmh;
+
     public String alertLevel;
 
     public double qualityScore = 0.95;
