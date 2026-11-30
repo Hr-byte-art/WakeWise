@@ -1,0 +1,40 @@
+package com.wjh.wakewise.data.local;
+
+import androidx.annotation.NonNull;
+import androidx.room.Entity;
+import androidx.room.Index;
+import androidx.room.PrimaryKey;
+
+/**
+ * 睡眠记录表（自 backend JPA WakeHistory 剥离，单机版去 userId）。
+ * 事件状态迁移逻辑在 core.history.WakeHistory（纯函数），本实体只管持久化字段。
+ */
+@Entity(tableName = "wake_history",
+        indices = @Index(value = "planId"))
+public class WakeHistoryEntity {
+
+    @PrimaryKey
+    @NonNull
+    public String id;
+
+    @NonNull
+    public String alarmId;
+
+    public String planId;
+
+    /** 计划唤醒时刻（epochMillis）。 */
+    public long scheduledAt;
+
+    public Long triggeredAt;
+
+    public Long dismissedAt;
+
+    public Long leftHomeAt;
+
+    public int snoozeCount;
+
+    /** SUCCESS / LATE / UNKNOWN */
+    public String outcome = "UNKNOWN";
+
+    public long createdAt;
+}

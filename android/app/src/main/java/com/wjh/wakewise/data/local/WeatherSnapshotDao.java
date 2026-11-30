@@ -1,0 +1,20 @@
+package com.wjh.wakewise.data.local;
+
+import androidx.room.Dao;
+import androidx.room.Insert;
+import androidx.room.Query;
+
+@Dao
+public interface WeatherSnapshotDao {
+
+    /** 后端语义：按 city + 窗口起点找未过期、observedAt 最新一条。 */
+    @Query("SELECT * FROM weather_cache WHERE city = :city AND forecastTime = :forecastTimeMillis " +
+            "AND expiresAt > :nowMillis ORDER BY observedAt DESC LIMIT 1")
+    WeatherSnapshotEntity findFresh(String city, long forecastTimeMillis, long nowMillis);
+
+    @Insert
+    long insert(WeatherSnapshotEntity snapshot);
+
+    @Query("DELETE FROM weather_cache WHERE expiresAt <= :nowMillis")
+    int purgeExpired(long nowMillis);
+}
