@@ -17,6 +17,7 @@ import com.wjh.wakewise.data.ScheduledAlarm;
 import com.wjh.wakewise.data.local.CoreMappers;
 import com.wjh.wakewise.domain.OfflineDecisionOrchestrator;
 import com.wjh.wakewise.domain.Wiring;
+import com.wjh.wakewise.widget.WidgetRefreshWorker;
 
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -30,6 +31,9 @@ import java.util.concurrent.TimeUnit;
 public class NightlyPlanWorker extends Worker {
 
     private static final String PERIODIC_WORK = "wakewise-nightly-plan";
+    /** 每日定时刷新组件：首个窗口约 04:57（不卡整点，避开系统批量任务高峰）。 */
+    private static final int WIDGET_REFRESH_HOUR = 4;
+    private static final int WIDGET_REFRESH_MINUTE = 57;
 
     public NightlyPlanWorker(@NonNull Context context, @NonNull WorkerParameters params) {
         super(context, params);
@@ -40,6 +44,38 @@ public class NightlyPlanWorker extends Worker {
                 ExistingPeriodicWorkPolicy.KEEP,
                 new PeriodicWorkRequest.Builder(NightlyPlanWorker.class, 6, TimeUnit.HOURS)
                         .build());
+        enqueueDailyWidgetRefresh(context);
+    }
+
+    /**
+     * 每日一次刷新桌面组件：计算到下一个 04:57 的延迟作为 initialDelay，
+     * 之后每 24 小时一次。组件数据（体感/风力/穿搭）随清晨预报更新。
+     */
+    private static void enqueueDailyWidgetRefresh(Context context) {
+        long initialDelayMs = millisUntilNextDailyHour();
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork("wakewise-widget-daily",
+                ExistingPeriodicWorkPolicy.UPDATE,
+                new PeriodicWorkRequest.Builder(WidgetRefreshWorker.class, 24, TimeUnit.HOURS)
+                        .setInitialDelay(initialDelayMs, TimeUnit.MILLISECONDS)
+                        .setConstraints(new androidx.work.Constraints.Builder()
+                                .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
+                                .build())
+                        .setInputData(new androidx.work.Data.Builder()
+                                .putBoolean(WidgetRefreshWorker.KEY_PULL_NETWORK, true)
+                                .build())
+                        .build());
+    }
+
+    /** 距离下一个本地时间 04:57 的毫秒数（今天还没到就是今天，否则明天）。 */
+    static long millisUntilNextDailyHour() {
+        java.time.ZonedDateTime now = java.time.ZonedDateTime.now();
+        java.time.ZonedDateTime target = now.toLocalDate()
+                .atTime(WIDGET_REFRESH_HOUR, WIDGET_REFRESH_MINUTE)
+                .atZone(now.getZone());
+        if (!target.isAfter(now)) {
+            target = target.plusDays(1);
+        }
+        return java.time.Duration.between(now, target).toMillis();
     }
 
     @NonNull
@@ -70,6 +106,8 @@ public class NightlyPlanWorker extends Worker {
             for (OfflineDecisionOrchestrator.PlanRow pending : wiring.pending()) {
                 armPlanRow(context, pending);
             }
+            // 评估过程可能刚刷新过天气快照，顺带更新桌面组件（无组件时为空操作）
+            com.wjh.wakewise.widget.OutfitWidgetProvider.requestUpdate(context, false);
             return Result.success();
         } catch (Exception e) {
             return Result.retry();

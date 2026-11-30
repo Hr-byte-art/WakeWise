@@ -27,7 +27,7 @@ import java.util.Locale;
  */
 public class WidgetRefreshWorker extends Worker {
 
-    static final String KEY_PULL_NETWORK = "pullNetwork";
+    public static final String KEY_PULL_NETWORK = "pullNetwork";
     private static final int WINDOW_START_HOUR = 5;
 
     public WidgetRefreshWorker(@NonNull Context context, @NonNull WorkerParameters params) {

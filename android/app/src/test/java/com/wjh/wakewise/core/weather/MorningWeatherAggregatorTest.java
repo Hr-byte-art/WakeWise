@@ -79,6 +79,45 @@ public class MorningWeatherAggregatorTest {
     }
 
     @Test
+    public void aggregatesApparentTemperatureAndWind() {
+        // 窗口内：体感 2/8 均值 5；风速最大 25；阵风最大 40；窗外大风不应计入
+        OpenMeteoClient.HourlyForecast hourly = new OpenMeteoClient.HourlyForecast(
+                List.of("2026-11-17T05:00", "2026-11-17T08:00", "2026-11-17T23:00"),
+                List.of(3.0, 7.0, 30.0),
+                List.of(10, 20, 90),
+                List.of(0.0, 0.1, 5.0),
+                List.of(1, 2, 95),
+                List.of(2.0, 8.0, 35.0),      // apparent_temperature
+                List.of(25.0, 12.0, 80.0),    // wind_speed_10m
+                List.of(40.0, 18.0, 120.0));  // wind_gusts_10m
+
+        Optional<MorningWeatherAggregator.Snapshot> snapshot = MorningWeatherAggregator.aggregate(hourly);
+
+        assertThat(snapshot).isPresent();
+        assertThat(snapshot.get().apparentTemperatureC()).isEqualTo(5.0);
+        assertThat(snapshot.get().windSpeedKmh()).isEqualTo(25.0);
+        assertThat(snapshot.get().windGustKmh()).isEqualTo(40.0);
+
+        WeatherRisk risk = MorningWeatherAggregator.toRisk(snapshot.get());
+        assertThat(risk.apparentTemperatureC()).isEqualTo(5.0);
+        assertThat(risk.windGustKmh()).isEqualTo(40.0);
+        assertThat(risk.windLevel()).isEqualTo(5); // 阵风 40 km/h
+    }
+
+    @Test
+    public void missingWindFieldsDegradeToZero() {
+        // 旧形状（无体感/风力列）：体感回落气温，风力 0 → 无风力建议
+        OpenMeteoClient.HourlyForecast hourly = forecast(
+                List.of("2026-11-17T07:00"), List.of(18.0), List.of(0), List.of(0.0), List.of(1));
+        Optional<MorningWeatherAggregator.Snapshot> snapshot = MorningWeatherAggregator.aggregate(hourly);
+
+        assertThat(snapshot).isPresent();
+        assertThat(snapshot.get().apparentTemperatureC()).isEqualTo(18.0);
+        assertThat(snapshot.get().windSpeedKmh()).isZero();
+        assertThat(MorningWeatherAggregator.toRisk(snapshot.get()).windLevel()).isZero();
+    }
+
+    @Test
     public void nullSnapshotDegradesToUnavailable() {
         WeatherRisk risk = MorningWeatherAggregator.toRisk(null);
         assertThat(risk.available()).isFalse();

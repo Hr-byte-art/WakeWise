@@ -1,0 +1,109 @@
+package com.wjh.wakewise.core.weather;
+
+import org.junit.Test;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 穿搭建议器：纯函数，按体感分档 + 风力/降水叠加的行为断言。 */
+public class OutfitAdvisorTest {
+
+    private WeatherRisk weather(double tempC, double apparentC, double windKmh, double gustKmh,
+                                double precipProb, double precipMm) {
+        String level = precipProb >= 0.60 || precipMm >= 5.0 ? WeatherRisk.LEVEL_HEAVY
+                : precipProb >= 0.30 || precipMm >= 1.5 ? WeatherRisk.LEVEL_MODERATE
+                : precipProb >= 0.05 || precipMm >= 0.2 ? WeatherRisk.LEVEL_LIGHT
+                : WeatherRisk.LEVEL_NONE;
+        return new WeatherRisk(true, level, precipProb, precipMm, tempC, 0, null, 0.95,
+                apparentC, windKmh, gustKmh);
+    }
+
+    private List<String> texts(OutfitAdvisor.Result result) {
+        return result.items().stream().map(OutfitAdvisor.Advice::text).toList();
+    }
+
+    @Test
+    public void unavailableWeatherYieldsNoAdvice() {
+        assertThat(OutfitAdvisor.advise(null).available()).isFalse();
+        assertThat(OutfitAdvisor.advise(WeatherRisk.unavailable()).available()).isFalse();
+        assertThat(OutfitAdvisor.advise(WeatherRisk.unavailable()).items()).isEmpty();
+    }
+
+    @Test
+    public void clothingTiersFollowApparentTemperature() {
+        // 体感优先于气温：气温 20 但体感 5 → 寒冷档（羽绒服）
+        OutfitAdvisor.Result cold = OutfitAdvisor.advise(weather(20, 5, 0, 0, 0, 0));
+        assertThat(cold.title()).contains("寒冷");
+        assertThat(texts(cold).get(0)).contains("羽绒服");
+
+        OutfitAdvisor.Result cool = OutfitAdvisor.advise(weather(12, 12, 0, 0, 0, 0));
+        assertThat(cool.title()).contains("微凉");
+
+        OutfitAdvisor.Result mildCool = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0));
+        assertThat(mildCool.title()).contains("薄外套");
+
+        OutfitAdvisor.Result mild = OutfitAdvisor.advise(weather(22, 22, 0, 0, 0, 0));
+        assertThat(mild.title()).contains("单层");
+
+        OutfitAdvisor.Result hot = OutfitAdvisor.advise(weather(32, 34, 0, 0, 0, 0));
+        assertThat(hot.title()).contains("炎热");
+        assertThat(texts(hot)).anyMatch(t -> t.contains("防晒"));
+    }
+
+    @Test
+    public void severeColdAddsWarmthTip() {
+        OutfitAdvisor.Result freezing = OutfitAdvisor.advise(weather(-5, -8, 0, 0, 0, 0));
+        assertThat(freezing.title()).contains("严寒");
+        assertThat(texts(freezing)).anyMatch(t -> t.contains("冰点"));
+    }
+
+    @Test
+    public void strongWindAddsWindAdvice() {
+        // 阵风 55 km/h → 6 级
+        OutfitAdvisor.Result windy = OutfitAdvisor.advise(weather(15, 15, 30, 55, 0, 0));
+        assertThat(texts(windy)).anyMatch(t -> t.contains("风力 6 级") && t.contains("防风外套"));
+
+        // 微风：2 级
+        OutfitAdvisor.Result breeze = OutfitAdvisor.advise(weather(15, 15, 14, 0, 0, 0));
+        assertThat(texts(breeze)).anyMatch(t -> t.contains("微风"));
+    }
+
+    @Test
+    public void rainAdviceScalesWithLevel() {
+        OutfitAdvisor.Result heavy = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0.8, 8));
+        assertThat(texts(heavy)).anyMatch(t -> t.contains("防泼水") && t.contains("雨伞"));
+
+        OutfitAdvisor.Result moderate = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0.4, 2));
+        assertThat(texts(moderate)).anyMatch(t -> t.contains("带伞"));
+
+        OutfitAdvisor.Result light = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0.1, 0.3));
+        assertThat(texts(light)).anyMatch(t -> t.contains("折叠伞"));
+
+        OutfitAdvisor.Result clear = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0.0, 0));
+        assertThat(texts(clear)).noneMatch(t -> t.contains("伞"));
+    }
+
+    @Test
+    public void windLevelBoundaries() {
+        // 蒲福风级简化阈值：6/12/20/29/39/50/62 km/h
+        assertThat(weather(15, 15, 0, 0, 0, 0).windLevel()).isZero();
+        assertThat(weather(15, 15, 6, 0, 0, 0).windLevel()).isEqualTo(1);
+        assertThat(weather(15, 15, 12, 0, 0, 0).windLevel()).isEqualTo(2);
+        assertThat(weather(15, 15, 20, 0, 0, 0).windLevel()).isEqualTo(3);
+        assertThat(weather(15, 15, 29, 0, 0, 0).windLevel()).isEqualTo(4);
+        assertThat(weather(15, 15, 39, 0, 0, 0).windLevel()).isEqualTo(5);
+        assertThat(weather(15, 15, 50, 0, 0, 0).windLevel()).isEqualTo(6);
+        assertThat(weather(15, 15, 62, 0, 0, 0).windLevel()).isEqualTo(7);
+        // 取风速与阵风较大值
+        assertThat(weather(15, 15, 10, 40, 0, 0).windLevel()).isEqualTo(5);
+    }
+
+    @Test
+    public void missingApparentFallsBackToTemperature() {
+        // 旧八参构造：体感缺省 = 气温
+        WeatherRisk legacy = new WeatherRisk(true, WeatherRisk.LEVEL_NONE, 0, 0, 30, 0, null, 0.95);
+        assertThat(legacy.apparentTemperatureC()).isEqualTo(30);
+        assertThat(texts(OutfitAdvisor.advise(legacy)).get(0)).contains("体感 30");
+    }
+}
