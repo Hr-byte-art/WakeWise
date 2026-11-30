@@ -12,7 +12,7 @@ public class LeftHomeReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         String planId = intent.getStringExtra(AlarmReceiver.EXTRA_PLAN_ID);
         if (planId != null && !planId.isEmpty()) {
-            EventReporter.report(context, planId, "USER_LEFT_HOME");
+            LocalEventReporter.report(context, planId, "USER_LEFT_HOME");
         }
         NotificationManager nm = context.getSystemService(NotificationManager.class);
         if (nm != null) {

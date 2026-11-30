@@ -42,6 +42,11 @@ public final class CoreMappers {
         return e;
     }
 
+    /** 实体列表批量转 core 模型。 */
+    public static java.util.List<Alarm> toCoreList(java.util.List<AlarmEntity> entities) {
+        return entities.stream().map(CoreMappers::toCore).toList();
+    }
+
     public static Alarm toCore(AlarmEntity e) {
         Alarm alarm = new Alarm();
         alarm.setId(e.id);

@@ -20,7 +20,7 @@ public class AlarmReceiver extends BroadcastReceiver {
             return;
         }
         String planId = intent.getStringExtra(EXTRA_PLAN_ID);
-        EventReporter.report(context, planId, "ALARM_FIRED");
+        LocalEventReporter.report(context, planId, "ALARM_FIRED");
 
         Intent service = new Intent(context, RingtoneService.class);
         service.putExtras(intent);

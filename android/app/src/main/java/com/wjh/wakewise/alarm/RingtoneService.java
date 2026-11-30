@@ -47,13 +47,13 @@ public class RingtoneService extends Service {
         label = intent == null ? "" : intent.getStringExtra(AlarmReceiver.EXTRA_LABEL);
 
         if (ACTION_STOP.equals(action)) {
-            EventReporter.report(this, planId, "ALARM_DISMISSED");
+            LocalEventReporter.report(this, planId, "ALARM_DISMISSED");
             stopRinging();
             showLeftHomeNotification(planId);
             return START_NOT_STICKY;
         }
         if (ACTION_SNOOZE.equals(action)) {
-            EventReporter.report(this, planId, "ALARM_SNOOZED");
+            LocalEventReporter.report(this, planId, "ALARM_SNOOZED");
             snooze();
             return START_NOT_STICKY;
         }
