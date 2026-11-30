@@ -44,7 +44,7 @@
 ## 二、待做：后续功能（按优先级）
 
 - [x] **今日穿搭 · 出行提示**（2026-11-30，`4be7f00`）：Open-Meteo 扩体感/风速/阵风三字段，`OutfitAdvisor` 纯函数按体感 7 档给衣着建议 + 风力（蒲福 8 档）/降水/极端温度叠加提示；首页新增卡片。DB version 4（天气快照加三列）。107/107 绿
-- [ ] **桌面小组件（AppWidget）**：2x2 RemoteViews 卡片显示温度/风力/穿搭一句话，定时刷新；复用 `OutfitAdvisor` 与天气快照缓存
+- [x] **桌面小组件（AppWidget）**（2026-11-30）：2x2 卡片显示穿搭标题/摘要/体感风力页脚；点标题开 App、点"刷新"拉一次天气；`WidgetRefreshWorker` 后台重算（只读快照，手动刷新才走网络）；`updatePeriodMillis` 30 分钟系统刷新。首页进入改为主动拉一次天气（作废本窗口旧快照）并联动刷新组件。128/128 绿
 
 
 - [ ] **免服务器单机版改造（App 直连公网 API，功能全保留）**：2026-11-16 评估并修正方向——不是砍功能的"纯离线"，而是去掉自建服务器部署依赖：MySQL→Room(SQLite)、RestClient→OkHttp、Quartz→WorkManager，天气/LLM/高德 ETA 全部由 App 直连 HTTPS（原生调用无 CORS 问题），LLM/高德 key 沿用现有 App 端 BYOK 设置页、改存本地（Keystore/EncryptedSharedPreferences）。真正放弃的只有多端同步（数据仅在本机）。分三步走：

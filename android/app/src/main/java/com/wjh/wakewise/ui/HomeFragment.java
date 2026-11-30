@@ -55,10 +55,12 @@ public class HomeFragment extends Fragment {
         binding.txtOffline.setVisibility(View.GONE);
         Async.run(() -> {
             try {
-                // 单机版：本地聚合（无网络，天气/ETA 走 2h 缓存快照，不在首页打外部请求）
-                MorningContextDto brief = LocalMorningBrief.build(requireContext());
+                // 首页进入即主动拉一次天气（失败静默回落缓存快照）；ETA 仍只读缓存
+                MorningContextDto brief = LocalMorningBrief.build(requireContext(), true);
                 // 落一份缓存，响铃页兜底用
                 MorningBriefStore.write(requireContext(), brief);
+                // 天气快照可能已更新，顺带刷新桌面小组件（无组件时为空操作）
+                com.wjh.wakewise.widget.OutfitWidgetProvider.requestUpdate(requireContext(), false);
                 Async.main(() -> render(brief));
             } catch (Exception e) {
                 Async.main(() -> {

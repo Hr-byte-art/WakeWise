@@ -37,8 +37,16 @@ public final class LocalMorningBrief {
     private LocalMorningBrief() {
     }
 
-    /** 聚合本地数据为晨间简报（后台线程调用；任何子链失败降级为缺省）。 */
+    /** 聚合本地数据为晨间简报（后台线程调用；任何子链失败降级为缺省）。只读缓存，不打网络。 */
     public static MorningContextDto build(Context context) {
+        return build(context, false);
+    }
+
+    /**
+     * @param pullWeather true 时主动拉一次天气（首页下拉/进入刷新用），并把结果写回快照缓存；
+     *                    false 只读 2h 快照缓存（响铃页/组件用，保证零网络）。
+     */
+    public static MorningContextDto build(Context context, boolean pullWeather) {
         Wiring wiring = Wiring.get(context);
         UserProfile user = wiring.loadProfile(context);
         ZoneId zone = ZoneId.of(user.getTimezone());
@@ -51,7 +59,9 @@ public final class LocalMorningBrief {
         // 1. 下一个计划：同闹钟取最新活跃计划（后端 pending 语义）
         fillPlan(context, wiring, db, dto);
         // 2. 天气（无计划时也展示，对齐后端"明天有闹钟才统计 traffic"的行为）
-        WeatherRisk risk = fillWeather(wiring, user, zone, context, dto);
+        WeatherRisk risk = pullWeather
+                ? pullWeather(wiring, user, zone, context, dto)
+                : fillWeather(wiring, user, zone, context, dto);
         // 2.5 穿搭建议（天气可用时；纯函数，无额外网络）
         if (risk != null && risk.available()) {
             dto.outfit = com.wjh.wakewise.core.weather.OutfitAdvisor.advise(risk);
@@ -135,6 +145,34 @@ public final class LocalMorningBrief {
             return null; // 坐标缺失时需地理编码，首页不触发外部请求
         }
         return com.wjh.wakewise.core.travel.RouteKey.of(origin, destination, entity.travelMode);
+    }
+
+    /** 强制网络拉取（CachedWeatherSource 内部写快照缓存）；失败回落只读缓存。 */
+    private static WeatherRisk pullWeather(Wiring wiring, UserProfile user, ZoneId zone,
+                                           Context context, MorningContextDto dto) {
+        try {
+            // 城市为空时无从拉取，直接走缓存读
+            if (user.getCity() == null || user.getCity().isBlank()) {
+                return fillWeather(wiring, user, zone, context, dto);
+            }
+            // 先清掉本窗口的旧快照，让 CachedWeatherSource 走下网络分支
+            // （快照 TTL 2h 内可能仍是旧值；用户主动刷新应看到最新预报）
+            purgeFreshWeather(context, user, zone);
+            return fillWeather(wiring, user, zone, context, dto);
+        } catch (Exception ignored) {
+            return fillWeather(wiring, user, zone, context, dto);
+        }
+    }
+
+    private static void purgeFreshWeather(Context context, UserProfile user, ZoneId zone) {
+        try {
+            LocalDate tomorrow = LocalDate.now(zone).plusDays(1);
+            long windowStart = tomorrow.atTime(5, 0).atZone(zone).toInstant().toEpochMilli();
+            LocalAlarmStore.get(context).weatherSnapshotDao()
+                    .deleteFor(user.getCity(), windowStart);
+        } catch (Exception ignored) {
+            // 清理失败只会让本次读到旧缓存，可接受
+        }
     }
 
     private static WeatherRisk fillWeather(Wiring wiring, UserProfile user, ZoneId zone,

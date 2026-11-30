@@ -17,4 +17,8 @@ public interface WeatherSnapshotDao {
 
     @Query("DELETE FROM weather_cache WHERE expiresAt <= :nowMillis")
     int purgeExpired(long nowMillis);
+
+    /** 主动刷新前清掉本窗口旧快照（TTL 内也作废，保证看到最新预报）。 */
+    @Query("DELETE FROM weather_cache WHERE city = :city AND forecastTime = :forecastTimeMillis")
+    int deleteFor(String city, long forecastTimeMillis);
 }

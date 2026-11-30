@@ -64,5 +64,19 @@
             android:name=".alarm.RingtoneService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <receiver
+            android:name=".widget.OutfitWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_label_idle">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.wjh.wakewise.action.WIDGET_REFRESH" />
+                <action android:name="com.wjh.wakewise.action.WIDGET_REFRESH_ONLINE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_outfit_info" />
+        </receiver>
     </application>
 </manifest>
