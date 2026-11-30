@@ -43,6 +43,10 @@
 
 ## 二、待做：后续功能（按优先级）
 
+- [x] **今日穿搭 · 出行提示**（2026-11-30，`4be7f00`）：Open-Meteo 扩体感/风速/阵风三字段，`OutfitAdvisor` 纯函数按体感 7 档给衣着建议 + 风力（蒲福 8 档）/降水/极端温度叠加提示；首页新增卡片。DB version 4（天气快照加三列）。107/107 绿
+- [ ] **桌面小组件（AppWidget）**：2x2 RemoteViews 卡片显示温度/风力/穿搭一句话，定时刷新；复用 `OutfitAdvisor` 与天气快照缓存
+
+
 - [ ] **免服务器单机版改造（App 直连公网 API，功能全保留）**：2026-11-16 评估并修正方向——不是砍功能的"纯离线"，而是去掉自建服务器部署依赖：MySQL→Room(SQLite)、RestClient→OkHttp、Quartz→WorkManager，天气/LLM/高德 ETA 全部由 App 直连 HTTPS（原生调用无 CORS 问题），LLM/高德 key 沿用现有 App 端 BYOK 设置页、改存本地（Keystore/EncryptedSharedPreferences）。真正放弃的只有多端同步（数据仅在本机）。分三步走：
   - [x] **A 类纯函数搬迁**（~950 行，去 Spring 注解即编译）：`DecisionEngine`、`WakePlan`/`WeatherRisk`/`TravelTime`/`BehavioralPriors` 值对象、`WakeLatencyEstimator` + `PrepDurationEstimator`、`Recurrence`、`OccurredAtSanitizer`、`TemplateExplanationGenerator`、`WakeHistory.applyDeviceEvent` 状态机、`Ids`（2026-11-16 落地：新建 `android/app/src/main/java/com/wjh/wakewise/core/` 纯逻辑层共 12 文件——decision/behavior/history/weather/travel/alarm/ai/common/model 九包；`UserAccount` 退化为 `UserProfile`（去注册登录字段）、`Recurrence` 的 BusinessException 换 IllegalArgumentException、`WakeHistory` 去 userId；后端 5 个测试类原样回放为 JUnit4 + AssertJ，另补 Recurrence 基础测试（后端无专属测试），48/48 绿 + assembleDebug 通过，算法逻辑与后端逐字节一致）
   - [ ] **B 类换底盘重写**（~2800 行，算法/协议原样、外壳替换）：`DecisionService`(491 行) 为蓝本写无框架 `OfflineDecisionOrchestrator`（风险最高点：事务语义需重新设计）；11 个 JPA 实体剥注解转 Room entity（破坏性迁移，正好一次到位）；三个 HTTP 客户端换 OkHttp——天气 `OpenMeteoClient`（免费无 Key）、`LlmChatClient`/`OpenAiCompatibleChatClient`（~195 行，key 本地存）、`AmapClient`（~150 行，BYOK）；`BehaviorLearningService`/`MorningContextService`/`StatisticsService` 查询改 Room DAO；夜间计算 Quartz → 复用现有 `PlanSyncWorker`(WorkManager) 改本地调 compute；BYOK 凭据存储用 Android Keystore 重写（替代服务端 `SecretCipher` AES）
