@@ -1,0 +1,145 @@
+package com.wjh.wakewise.domain;
+
+import android.content.Context;
+
+import com.wjh.wakewise.core.ai.LlmExplanationGenerator;
+import com.wjh.wakewise.core.ai.OpenAiCompatibleChatClient;
+import com.wjh.wakewise.core.ai.TemplateExplanationGenerator;
+import com.wjh.wakewise.core.decision.DecisionEngine;
+import com.wjh.wakewise.core.decision.WakePlan;
+import com.wjh.wakewise.core.model.Alarm;
+import com.wjh.wakewise.core.model.UserProfile;
+import com.wjh.wakewise.data.LocalAlarmStore;
+import com.wjh.wakewise.data.SessionManager;
+
+import java.time.Instant;
+import java.util.List;
+
+/**
+ * 单机版总装：把编排器与 Room/OkHttp/本地通知/本地 BYOK 装到一起。
+ *
+ * 事务边界（对齐后端 @Transactional）：编排入口整体包进 Room 单事务；
+ * 天气/ETA 的网络调用在事务外先取好（core 客户端只返回值对象，天然无泄漏）。
+ * 用法约定：所有 public 方法须在工作线程调用（WorkManager/executor）。
+ */
+public class Wiring {
+
+    private static volatile Wiring instance;
+
+    public final OfflineDecisionOrchestrator orchestrator;
+    public final RoomStore store;
+    public final PrefsByokSource byok;
+
+    private final LocalAlarmStore db;
+
+    private Wiring(Context context) {
+        db = LocalAlarmStore.get(context);
+        store = new RoomStore(db);
+        byok = new PrefsByokSource(context);
+        orchestrator = new OfflineDecisionOrchestrator(
+                store,
+                new CachedWeatherSource(db),
+                new CachedEtaSource(db),
+                byok,
+                new DecisionEngine(), // 安全余量默认 5/8/3，与后端一致
+                new LlmExplanationGenerator(new OpenAiCompatibleChatClient()),
+                new LocalNotifier(context),
+                Instant::now);
+    }
+
+    public static Wiring get(Context context) {
+        if (instance == null) {
+            synchronized (Wiring.class) {
+                if (instance == null) {
+                    instance = new Wiring(context.getApplicationContext());
+                }
+            }
+        }
+        return instance;
+    }
+
+    // ------------------------------------------------------------------ 便捷门面（事务包裹）
+
+    /** 评估并落库（夜间任务 / 手动评估入口，事务内）。 */
+    public WakePlan evaluateAndPropose(Alarm alarm, UserProfile user, String trigger) {
+        return store.inTx(() -> orchestrator.evaluateAndPropose(alarm, user, trigger));
+    }
+
+    /** 预览（只读，无事务副作用）。 */
+    public WakePlan preview(Alarm alarm, UserProfile user, Integer overrideMaxAdvance) {
+        return orchestrator.preview(alarm, user, overrideMaxAdvance);
+    }
+
+    public OfflineDecisionOrchestrator.PlanRow confirm(String planId) {
+        return store.inTx(() -> orchestrator.confirm(planId));
+    }
+
+    public OfflineDecisionOrchestrator.PlanRow revert(String planId) {
+        return store.inTx(() -> orchestrator.revert(planId));
+    }
+
+    public OfflineDecisionOrchestrator.PlanRow ack(String planId) {
+        return store.inTx(() -> orchestrator.ack(planId));
+    }
+
+    public List<OfflineDecisionOrchestrator.PlanRow> pending() {
+        return orchestrator.pending();
+    }
+
+    /** 事件入口（事务内；校准由编排器在事务提交语义之外触发）。 */
+    public void recordDeviceEvent(String eventId, String planId, String type, String occurredAtText) {
+        store.inTx(() -> orchestrator.recordDeviceEvent(eventId, planId, type, occurredAtText));
+    }
+
+    // ------------------------------------------------------------------ 本地画像（单机版无注册登录）
+
+    private static final String PROFILE_PREFS = "wakewise_profile";
+
+    /** 本地用户画像（时区/城市/常驻地址/风险偏好），存 SharedPreferences 一行。 */
+    public UserProfile loadProfile(Context context) {
+        android.content.SharedPreferences prefs = context.getApplicationContext()
+                .getSharedPreferences(PROFILE_PREFS, Context.MODE_PRIVATE);
+        UserProfile user = new UserProfile();
+        user.setTimezone(prefs.getString("timezone", "Asia/Shanghai"));
+        user.setCity(prefs.getString("city", null));
+        user.setHomeAddress(prefs.getString("homeAddress", null));
+        user.setHomeLng(parseDecimal(prefs.getString("homeLng", null)));
+        user.setHomeLat(parseDecimal(prefs.getString("homeLat", null)));
+        user.setDisplayName(prefs.getString("displayName", null));
+        String risk = prefs.getString("riskPreference", null);
+        if (risk != null) {
+            try {
+                user.setRiskPreference(UserProfile.RiskPreference.valueOf(risk));
+            } catch (IllegalArgumentException ignored) {
+                // 默认 BALANCED
+            }
+        }
+        return user;
+    }
+
+    public void saveProfile(Context context, UserProfile user) {
+        context.getApplicationContext()
+                .getSharedPreferences(PROFILE_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString("timezone", user.getTimezone())
+                .putString("city", user.getCity())
+                .putString("homeAddress", user.getHomeAddress())
+                .putString("homeLng", user.getHomeLng() == null ? null : user.getHomeLng().toPlainString())
+                .putString("homeLat", user.getHomeLat() == null ? null : user.getHomeLat().toPlainString())
+                .putString("displayName", user.getDisplayName())
+                .putString("riskPreference", user.getRiskPreference() == null
+                        ? null : user.getRiskPreference().name())
+                .apply();
+    }
+
+    private static java.math.BigDecimal parseDecimal(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return new java.math.BigDecimal(value);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+}

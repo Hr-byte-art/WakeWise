@@ -181,7 +181,7 @@ public final class CoreMappers {
     // ------------------------------------------------------------------ 内部
 
     /** WakePlan.topFactors 的最小 JSON 数组（与后端 factorContributionJson 用途一致）。 */
-    static String factorsJson(WakePlan plan) {
+    public static String factorsJson(WakePlan plan) {
         if (plan.topFactors() == null || plan.topFactors().isEmpty()) {
             return "[]";
         }
