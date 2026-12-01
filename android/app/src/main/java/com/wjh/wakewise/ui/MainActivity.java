@@ -66,6 +66,11 @@ public class MainActivity extends AppCompatActivity {
         show(new AlarmEditFragment());
     }
 
+    /** 编辑已有目标（列表点条目进入）。 */
+    public void openEditAlarm(String alarmId) {
+        show(AlarmEditFragment.forEdit(alarmId));
+    }
+
     public void openSettings() {
         show(new SettingsFragment());
     }

@@ -115,13 +115,20 @@ public class AlarmsFragment extends Fragment {
             item.txtName.setText(alarm.name);
             item.txtDetail.setText(typeLabel(alarm) + " · " + displayTime(alarm)
                     + (alarm.destinationLabel == null ? "" : " · " + alarm.destinationLabel));
-            item.txtNext.setText(alarm.nextTriggerAt == null ? getString(R.string.alarm_paused)
+            item.txtNext.setText(alarm.nextTriggerAt == null
+                    ? (alarm.enabled ? getString(R.string.alarm_pending_eval)
+                                     : getString(R.string.alarm_paused))
                     : getString(R.string.alarm_next, NEXT_TIME.format(
                             Instant.ofEpochMilli(alarm.nextTriggerAt))));
             item.switchEnabled.setOnCheckedChangeListener(null);
             item.switchEnabled.setChecked(alarm.enabled);
             item.switchEnabled.setOnCheckedChangeListener((buttonView, isChecked) ->
                     toggle(alarm, isChecked));
+            item.getRoot().setOnClickListener(v -> {
+                if (getActivity() instanceof MainActivity main) {
+                    main.openEditAlarm(alarm.id);
+                }
+            });
             item.getRoot().setOnLongClickListener(v -> {
                 confirmDelete(alarm);
                 return true;

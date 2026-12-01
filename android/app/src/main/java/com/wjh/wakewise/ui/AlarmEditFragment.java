@@ -48,6 +48,17 @@ public class AlarmEditFragment extends Fragment {
 
     private FragmentAlarmEditBinding binding;
     private String selectedTime = "08:45";
+    /** 编辑模式：非空表示更新该闹钟（null = 新建）。 */
+    private String editingAlarmId;
+
+    /** 编辑已有闹钟：载入现有字段，保存时更新。 */
+    public static AlarmEditFragment forEdit(String alarmId) {
+        AlarmEditFragment fragment = new AlarmEditFragment();
+        android.os.Bundle args = new android.os.Bundle();
+        args.putString("editingAlarmId", alarmId);
+        fragment.setArguments(args);
+        return fragment;
+    }
 
     /** 日历读取授权（点"从日历导入"时按需申请，拒绝只提示不阻塞）。 */
     private final ActivityResultLauncher<String> calendarPermission =
@@ -99,7 +110,79 @@ public class AlarmEditFragment extends Fragment {
 
         binding.btnSave.setOnClickListener(v -> save());
         binding.btnPreview.setOnClickListener(v -> preview());
+        if (getArguments() != null) {
+            editingAlarmId = getArguments().getString("editingAlarmId");
+        }
+        if (editingAlarmId != null) {
+            loadExisting();
+        }
         return binding.getRoot();
+    }
+
+    /** 编辑模式：从 Room 载入闹钟 + 规则，回填表单。 */
+    private void loadExisting() {
+        Async.run(() -> {
+            try {
+                com.wjh.wakewise.data.LocalAlarmStore store =
+                        com.wjh.wakewise.data.LocalAlarmStore.get(requireContext());
+                com.wjh.wakewise.data.local.AlarmEntity entity =
+                        store.alarmDao().findById(editingAlarmId);
+                if (entity == null) {
+                    return;
+                }
+                com.wjh.wakewise.data.local.AlarmRuleEntity ruleEntity =
+                        store.alarmRuleDao().findByAlarmId(editingAlarmId);
+                Async.main(() -> {
+                    if (binding == null) {
+                        return;
+                    }
+                    binding.inputName.setText(entity.name == null ? "" : entity.name);
+                    boolean arriveBy = "ARRIVE_BY".equals(entity.targetType);
+                    binding.spinnerType.setSelection(arriveBy ? 0 : 1, false);
+                    String time = arriveBy ? entity.targetLocalTime : entity.baselineTime;
+                    if (time != null && time.length() >= 5) {
+                        selectedTime = time.substring(0, 5);
+                        binding.inputTime.setText(selectedTime);
+                    }
+                    if (entity.destinationLabel != null) {
+                        binding.inputDestination.setText(entity.destinationLabel);
+                    }
+                    if (entity.travelMode != null) {
+                        for (int i = 0; i < TRAVEL_MODE_CODES.length; i++) {
+                            if (TRAVEL_MODE_CODES[i].equals(entity.travelMode)) {
+                                binding.spinnerMode.setSelection(i, false);
+                                break;
+                            }
+                        }
+                    }
+                    if (ruleEntity != null) {
+                        binding.inputPrep.setText(String.valueOf(ruleEntity.prepDurationMin));
+                        binding.inputCommute.setText(String.valueOf(ruleEntity.commuteMinutes));
+                        binding.inputMaxAdvance.setText(String.valueOf(ruleEntity.maxAdvanceMin));
+                        for (int i = 0; i < AUTOMATION_LEVELS.length; i++) {
+                            if (AUTOMATION_LEVELS[i] == ruleEntity.automationLevel) {
+                                binding.spinnerAutomation.setSelection(i, false);
+                                break;
+                            }
+                        }
+                    }
+                    // 重复规则回填：按已选天勾选复选框
+                    if (entity.recurrence != null) {
+                        String[] days = entity.recurrence.split(",");
+                        java.util.Set<String> daySet = new java.util.HashSet<>(java.util.Arrays.asList(days));
+                        binding.chkMo.setChecked(daySet.contains("MO"));
+                        binding.chkTu.setChecked(daySet.contains("TU"));
+                        binding.chkWe.setChecked(daySet.contains("WE"));
+                        binding.chkTh.setChecked(daySet.contains("TH"));
+                        binding.chkFr.setChecked(daySet.contains("FR"));
+                        binding.chkSa.setChecked(daySet.contains("SA"));
+                        binding.chkSu.setChecked(daySet.contains("SU"));
+                    }
+                });
+            } catch (Exception ignored) {
+                // 载入失败保持新建表单默认值，用户可手动填写保存
+            }
+        });
     }
 
     /**
@@ -262,11 +345,44 @@ public class AlarmEditFragment extends Fragment {
             alarm.setBaselineTime(java.time.LocalTime.parse(selectedTime));
         }
         AlarmEntity entity = CoreMappers.toEntity(alarm);
-        entity.createdAt = System.currentTimeMillis();
-        entity.updatedAt = entity.createdAt;
+        if (editingAlarmId != null) {
+            // 编辑模式：保留 id/创建时间/排程状态，更新其余字段
+            AlarmEntity existing = store.alarmDao().findById(editingAlarmId);
+            if (existing != null) {
+                entity.id = existing.id;
+                entity.createdAt = existing.createdAt;
+                entity.enabled = existing.enabled;
+                entity.nextTriggerAt = existing.nextTriggerAt;
+            } else {
+                entity.id = editingAlarmId;
+                entity.createdAt = System.currentTimeMillis();
+            }
+        } else {
+            entity.createdAt = System.currentTimeMillis();
+        }
+        entity.updatedAt = System.currentTimeMillis();
         store.alarmDao().upsert(entity);
+
         AlarmRuleEntity ruleEntity = CoreMappers.toEntity(form.toRule(), entity.id);
+        // 编辑模式保留原规则 id（alarmId 唯一索引 upsert 兜底）
+        if (editingAlarmId != null) {
+            AlarmRuleEntity existingRule = store.alarmRuleDao().findByAlarmId(entity.id);
+            if (existingRule != null) {
+                ruleEntity.id = existingRule.id;
+            }
+        }
         store.alarmRuleDao().upsert(ruleEntity);
+
+        // 编辑后立即重评估：作废旧 PROPOSED 计划（编排器语义），出新的推荐
+        // 并让 DISPATCHING 的计划补布防——用户改完马上看到效果，不用等夜间任务
+        try {
+            com.wjh.wakewise.core.model.UserProfile profile =
+                    com.wjh.wakewise.domain.Wiring.get(requireContext()).loadProfile(requireContext());
+            com.wjh.wakewise.domain.Wiring.get(requireContext())
+                    .evaluateAndPropose(com.wjh.wakewise.data.local.CoreMappers.toCore(entity), profile, "MANUAL");
+        } catch (Exception ignored) {
+            // 评估失败不影响保存（增强链路）
+        }
     }
 
     private void showPreviewDialog(WakePlan plan) {
