@@ -36,9 +36,9 @@ public class AmapPoiSearchTest {
     @Test
     public void parsesPoisWithLocationAndAddress() throws Exception {
         server.enqueue(new MockResponse().setBody("""
-                {"status":"1","pois":[
-                  {"name":"西溪国家湿地公园","address":"天目山路518号","location":"120.061159,30.255079","cityname":"杭州","adname":"西湖区"},
-                  {"name":"西溪湿地北门","address":"","location":"120.06,30.26","cityname":"杭州","adname":"西湖区"}]}
+                {"status":"1","tips":[
+                  {"name":"西溪国家湿地公园","address":"天目山路518号","location":"120.061159,30.255079","district":"浙江省杭州市西湖区"},
+                  {"name":"西溪湿地北门","address":"","location":"120.06,30.26","district":"浙江省杭州市西湖区"}]}
                 """));
         Optional<List<AmapPoiSearch.Poi>> result = search.search("西溪", "杭州", "test-key");
 
@@ -49,20 +49,20 @@ public class AmapPoiSearchTest {
         assertThat(pois.get(0).address()).isEqualTo("天目山路518号");
         assertThat(pois.get(0).lng()).isEqualTo("120.061159");
         assertThat(pois.get(0).lat()).isEqualTo("30.255079");
-        assertThat(pois.get(0).city()).isEqualTo("杭州");
-        // 地址为空回落 adname（区县），保证候选行可辨识
-        assertThat(pois.get(1).address()).isEqualTo("西湖区");
+        assertThat(pois.get(0).city()).contains("杭州市");
+        // 地址为空回落 district，保证候选行可辨识
+        assertThat(pois.get(1).address()).contains("杭州市西湖区");
 
         RecordedRequest recorded = server.takeRequest();
         String query = recorded.getPath();
         // 关键字/城市在 query 中是 URL 编码的（OkHttp 自动编码）
         assertThat(query).contains("keywords=%E8%A5%BF%E6%BA%AA").contains("city=%E6%9D%AD%E5%B7%9E")
-                .contains("citylimit=true").contains("offset=10");
+                .contains("citylimit=true").contains("datatype=all");
     }
 
     @Test
     public void cityNullSearchesNationwideWithoutCitylimit() throws Exception {
-        server.enqueue(new MockResponse().setBody("{\"status\":\"1\",\"pois\":[]}"));
+        server.enqueue(new MockResponse().setBody("{\"status\":\"1\",\"tips\":[]}"));
         search.search("西溪", null, "test-key");
         String query = server.takeRequest().getPath();
         assertThat(query).doesNotContain("citylimit");
@@ -80,7 +80,7 @@ public class AmapPoiSearchTest {
         server.enqueue(new MockResponse().setBody("{\"status\":\"0\",\"info\":\"INVALID_USER_KEY\"}"));
         assertThat(search.search("西溪", "杭州", "bad")).isEmpty();
 
-        server.enqueue(new MockResponse().setBody("{\"status\":\"1\",\"pois\":[]}"));
+        server.enqueue(new MockResponse().setBody("{\"status\":\"1\",\"tips\":[]}"));
         Optional<List<AmapPoiSearch.Poi>> empty = search.search("不存在的地方", "杭州", "k");
         assertThat(empty).isPresent();
         assertThat(empty.get()).isEmpty();
@@ -90,9 +90,9 @@ public class AmapPoiSearchTest {
     public void malformedEntriesSkipped() {
         // location 缺失/格式错的条目跳过，不拖垮整批
         server.enqueue(new MockResponse().setBody("""
-                {"status":"1","pois":[
-                  {"name":"坏的","location":"","cityname":"杭州"},
-                  {"name":"好的","address":"x路","location":"120.1,30.2","cityname":"杭州"}]}
+                {"status":"1","tips":[
+                  {"name":"坏的","location":"","district":"浙江省杭州市"},
+                  {"name":"好的","address":"x路","location":"120.1,30.2","district":"浙江省杭州市"}]}
                 """));
         Optional<List<AmapPoiSearch.Poi>> result = search.search("西溪", "杭州", "k");
         assertThat(result).isPresent();

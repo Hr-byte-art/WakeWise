@@ -25,7 +25,7 @@ import okhttp3.ResponseBody;
  */
 public class AmapPoiSearch {
 
-    static final String DEFAULT_SEARCH_URL = "https://restapi.amap.com/v3/place/text";
+    static final String DEFAULT_SEARCH_URL = "https://restapi.amap.com/v3/assistant/inputtips";
 
     public record Poi(String name, String address, String lng, String lat, String city) {
     }
@@ -61,9 +61,7 @@ public class AmapPoiSearch {
             HttpUrl.Builder builder = HttpUrl.parse(searchUrl).newBuilder()
                     .addQueryParameter("key", key)
                     .addQueryParameter("keywords", keyword.trim())
-                    .addQueryParameter("offset", "10")     // 最多 10 个候选，够选
-                    .addQueryParameter("page", "1")
-                    .addQueryParameter("extensions", "base");
+                    .addQueryParameter("datatype", "all"); // POI + 公交站 + 区域都召回
             if (city != null && !city.isBlank()) {
                 builder.addQueryParameter("city", city.trim())
                         .addQueryParameter("citylimit", "true"); // 限定城市，压同名歧义
@@ -76,28 +74,31 @@ public class AmapPoiSearch {
             if (!"1".equals(text(obj, "status"))) {
                 return Optional.empty();
             }
-            JsonArray pois = obj.getAsJsonArray("pois");
-            if (pois == null || pois.isEmpty()) {
+            JsonArray tips = obj.getAsJsonArray("tips");
+            if (tips == null || tips.isEmpty()) {
                 return Optional.of(List.of());
             }
             List<Poi> result = new ArrayList<>();
-            for (JsonElement element : pois) {
+            for (JsonElement element : tips) {
                 if (!element.isJsonObject()) {
                     continue;
                 }
-                JsonObject poi = element.getAsJsonObject();
-                String location = text(poi, "location"); // "lng,lat"
+                JsonObject tip = element.getAsJsonObject();
+                String location = text(tip, "location"); // "lng,lat"；公交站/区域类条目可能为空
+                if (location.isBlank()) {
+                    continue;
+                }
                 String[] parts = location.split(",");
                 if (parts.length != 2) {
                     continue;
                 }
-                String address = text(poi, "address");
-                // pcode/adcode 兜底：地址为空时用区县名，保证候选行有辨识度
+                // inputtips 的 address 常为空、district 为"浙江省杭州市余杭区"——优先 address，回落 district
+                String address = text(tip, "address");
                 if (address.isBlank()) {
-                    address = text(poi, "adname");
+                    address = text(tip, "district");
                 }
-                result.add(new Poi(text(poi, "name"), address, parts[0].trim(), parts[1].trim(),
-                        text(poi, "cityname")));
+                result.add(new Poi(text(tip, "name"), address, parts[0].trim(), parts[1].trim(),
+                        text(tip, "district")));
             }
             return Optional.of(result);
         } catch (Exception e) {

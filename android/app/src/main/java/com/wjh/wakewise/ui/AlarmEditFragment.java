@@ -241,18 +241,30 @@ public class AlarmEditFragment extends Fragment {
                 .loadProfile(requireContext()).getCity();
         binding.btnSearchDestination.setEnabled(false);
         Async.run(() -> {
-            java.util.Optional<java.util.List<AmapPoiSearch.Poi>> result =
-                    new AmapPoiSearch().search(keyword, city, amapKey);
+            AmapPoiSearch poiSearch = new AmapPoiSearch();
+            java.util.Optional<java.util.List<AmapPoiSearch.Poi>> first =
+                    poiSearch.search(keyword, city, amapKey);
+            // 城市内无结果时去掉城市限制重搜一次：公司/小区常登记在异地，
+            // 或画像城市与实际通勤城市不一致（高德 App 也是全国召回）
+            java.util.Optional<java.util.List<AmapPoiSearch.Poi>> result = first;
+            if (first.isPresent() && first.get().isEmpty()) {
+                java.util.Optional<java.util.List<AmapPoiSearch.Poi>> nationwide =
+                        poiSearch.search(keyword, null, amapKey);
+                if (nationwide.isPresent() && !nationwide.get().isEmpty()) {
+                    result = nationwide;
+                }
+            }
+            final java.util.Optional<java.util.List<AmapPoiSearch.Poi>> resolved = result;
             Async.main(() -> {
                 if (binding == null) {
                     return;
                 }
                 binding.btnSearchDestination.setEnabled(true);
-                if (result.isEmpty()) {
+                if (resolved.isEmpty()) {
                     Toast.makeText(requireContext(), R.string.poi_search_failed, Toast.LENGTH_SHORT).show();
                     return;
                 }
-                java.util.List<AmapPoiSearch.Poi> pois = result.get();
+                java.util.List<AmapPoiSearch.Poi> pois = resolved.get();
                 if (pois.isEmpty()) {
                     Toast.makeText(requireContext(), R.string.poi_search_no_result, Toast.LENGTH_SHORT).show();
                     return;
