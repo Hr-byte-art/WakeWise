@@ -33,6 +33,10 @@ public class HomeFragment extends Fragment {
             DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault());
 
     private FragmentHomeBinding binding;
+    private WakePlanDto currentPlan;
+    /** 本进程生命周期内是否已拉过一次天气：预报更新粒度 5-10 分钟，
+     *  App 冷启动拉一次足够，页面往返（onResume）只读缓存不打网络。 */
+    private static boolean weatherFetchedThisSession = false;
 
     @Nullable
     @Override
@@ -47,10 +51,11 @@ public class HomeFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
-        refresh();
+        // 每次 onResume 都渲染（缓存秒显），但天气网络请求每个进程只发一次
+        refresh(!weatherFetchedThisSession);
     }
 
-    private void refresh() {
+    private void refresh(boolean fetchWeather) {
         binding.txtOffline.setVisibility(View.GONE);
         // 第一段：秒显缓存（纯本地 Room 读取，不打网络）——消除每次进首页的 --:-- 闪烁
         Async.run(() -> {
@@ -64,13 +69,18 @@ public class HomeFragment extends Fragment {
             if (first != null) {
                 Async.main(() -> render(first));
             }
-            // 第二段：后台拉最新天气，成功再覆盖渲染（失败静默保留缓存内容）
+            // 第二段：每个进程第一次进首页拉一次最新天气（预报更新粒度远大于
+            // 进程生命周期内的页面往返），之后 onResume 只走缓存，秒显零网络。
+            // 天气快照的 2h TTL 缓存兜底跨次启动的时效性。
             MorningContextDto fresh = null;
             try {
-                fresh = LocalMorningBrief.build(requireContext(), true);
-                MorningBriefStore.write(requireContext(), fresh);
-                // 天气快照可能已更新，顺带刷新桌面小组件（无组件时为空操作）
-                com.wjh.wakewise.widget.OutfitWidgetProvider.requestUpdate(requireContext(), false);
+                fresh = LocalMorningBrief.build(requireContext(), fetchWeather);
+                if (fetchWeather) {
+                    weatherFetchedThisSession = true;
+                    MorningBriefStore.write(requireContext(), fresh);
+                    // 天气快照可能已更新，顺带刷新桌面小组件（无组件时为空操作）
+                    com.wjh.wakewise.widget.OutfitWidgetProvider.requestUpdate(requireContext(), false);
+                }
             } catch (Exception ignored) {
                 // 网络失败：保留缓存渲染，不显示错误（缓存本身就是兜底）
             }
@@ -233,12 +243,10 @@ public class HomeFragment extends Fragment {
                         Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
                     }
                 }
-                refresh();
+                refresh(true);  // 用户主动操作后允许再拉一次（确认/恢复改变了计划）
             });
         });
     }
-
-    private WakePlanDto currentPlan;
 
     private static String hhmm(String iso) {
         if (iso == null || iso.isEmpty()) {
