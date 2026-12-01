@@ -108,6 +108,35 @@ public class AmapPoiSearchTest {
     }
 
     @Test
+    public void relevanceFilterDropsUnrelatedNames() {
+        // 真实场景：搜"数橙科技"，高德返回大量字形相近的无关地点
+        assertThat(AmapPoiSearch.matchesKeyword("数橙科技", "数橙科技")).isTrue();
+        assertThat(AmapPoiSearch.matchesKeyword("杭州数橙科技有限公司", "数橙科技")).isTrue();
+        assertThat(AmapPoiSearch.matchesKeyword("数橙", "数橙科技")).isTrue();
+        // 只共享"科技"（通用后缀）不算相关
+        assertThat(AmapPoiSearch.matchesKeyword("某某科技有限公司", "数橙科技")).isFalse();
+        // 完全无关（字形相近但无共同连续片段）
+        assertThat(AmapPoiSearch.matchesKeyword("廊坊曙成科技有限公司", "数橙科技")).isFalse();
+        assertThat(AmapPoiSearch.matchesKeyword("南京曙程科技", "数橙科技")).isFalse();
+        assertThat(AmapPoiSearch.matchesKeyword("无锡术成科技有限公司", "数橙科技")).isFalse();
+        // 瑞幸咖啡案例：只命中"科技"（通用）→ 剔除（用户报的问题就是这个）
+        assertThat(AmapPoiSearch.matchesKeyword("瑞幸咖啡(数码科技大厦店)", "数橙科技")).isFalse();
+        assertThat(AmapPoiSearch.matchesKeyword("瑞幸咖啡(万象城店)", "数橙科技")).isFalse();
+    }
+
+    @Test
+    public void relevanceFilterKeepsResultsWhenAllFiltered() {
+        // 过滤后全空时保留原始结果（宁可多不可空）
+        server.enqueue(new MockResponse().setBody(
+                "{\"status\":\"1\",\"tips\":[" +
+                "{\"name\":\"完全无关的地点\",\"address\":\"x\",\"location\":\"120.1,30.2\"," +
+                "\"district\":\"浙江省杭州市\"}]}"));
+        Optional<List<AmapPoiSearch.Poi>> result = search.search("独特关键词", "杭州", "k");
+        assertThat(result).isPresent();
+        assertThat(result.get()).hasSize(1);
+    }
+
+    @Test
     public void serverErrorDegradesToEmpty() {
         server.enqueue(new MockResponse().setResponseCode(500));
         assertThat(search.search("西溪", "杭州", "k")).isEmpty();

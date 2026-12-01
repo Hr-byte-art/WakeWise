@@ -282,11 +282,21 @@ public class AlarmEditFragment extends Fragment {
                 .setPositiveButton(R.string.confirm, (d, w) -> {
                     if (selected[0] >= 0) {
                         AmapPoiSearch.Poi poi = pois.get(selected[0]);
-                        binding.inputDestination.setText(poi.name());
+                        if (binding == null) {
+                            return; // 页面已销毁，忽略
+                        }
+                        // 输入框写「名称（行政区）」：同名地点也能辨认选中了哪个；
+                        // 保存时坐标已锁定，文本只作展示
+                        binding.inputDestination.setText(poi.displayText());
+                        // 光标移到末尾（长文本时用户能看到末尾的行政区）
+                        android.text.Editable text = binding.inputDestination.getText();
+                        if (text != null) {
+                            binding.inputDestination.setSelection(text.length());
+                        }
                         selectedDestLng = poi.lng();
                         selectedDestLat = poi.lat();
                         Toast.makeText(requireContext(),
-                                "已选：" + poi.name() + "（坐标已锁定）", Toast.LENGTH_SHORT).show();
+                                "已选：" + poi.displayText() + " · 坐标已锁定", Toast.LENGTH_LONG).show();
                     }
                 })
                 .setNegativeButton(R.string.cancel, null)

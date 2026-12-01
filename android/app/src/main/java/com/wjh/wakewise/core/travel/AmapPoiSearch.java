@@ -32,6 +32,18 @@ public class AmapPoiSearch {
      * @param sameCity 是否命中偏好城市（UI 用于置顶与标记）
      */
     public record Poi(String name, String address, String lng, String lat, String city, boolean sameCity) {
+
+        /**
+         * 输入框展示文本：名称 + 行政区（含同城前缀无意义，不放进输入框）。
+         * 带行政区是为了让用户在输入框里也能确认选中的是哪个同名地点；
+         * 例如「数橙科技（浙江省杭州市钱塘区）」。
+         */
+        public String displayText() {
+            if (city == null || city.isBlank()) {
+                return name;
+            }
+            return name + "（" + city + "）";
+        }
     }
 
     private final String searchUrl;
@@ -114,12 +126,62 @@ public class AmapPoiSearch {
                 result.add(new Poi(text(tip, "name"), address, parts[0].trim(), parts[1].trim(),
                         district, sameCity));
             }
+            // 相关度过滤：高德 inputtips 会混入字形相近但无关的地点
+            // （搜"数橙科技"混进"廊坊曙成科技/南京曙程科技"）。
+            // 规则：名称须包含关键词的某个连续片段（长度 ≥2），否则剔除。
+            List<Poi> filtered = new ArrayList<>();
+            for (Poi p : result) {
+                if (matchesKeyword(p.name(), keyword)) {
+                    filtered.add(p);
+                }
+            }
+            // 过滤后为空（关键词过于独特/高德未收录）时保留原始结果——宁可多不可空，
+            // 用户能看到近似项总比"什么都没有"强
+            List<Poi> finalList = filtered.isEmpty() ? result : filtered;
             // 偏好城市命中项置顶（稳定排序，保留高德原始相关度序）
-            result.sort(java.util.Comparator.comparing((Poi p) -> !p.sameCity()));
-            return Optional.of(result);
+            finalList.sort(java.util.Comparator.comparing((Poi p) -> !p.sameCity()));
+            return Optional.of(finalList);
         } catch (Exception e) {
             return Optional.empty();
         }
+    }
+
+    /** 通用后缀/行业词：单独命中不算相关（"科技""公司"人人都叫）。 */
+    private static final java.util.Set<String> GENERIC_TOKENS = java.util.Set.of(
+            "科技", "公司", "有限公司", "有限", "集团", "股份", "中心", "店", "大厦",
+            "小区", "花园", "公寓", "广场", "商场", "超市", "餐厅", "酒店", "咖啡");
+
+    /**
+     * 名称与关键词的相关性：关键词的某个「有辨识度的」连续片段出现在名称中才算命中。
+     * 有辨识度 = 片段长度 ≥2 且不是通用后缀（科技/公司/店…）。
+     *
+     * 例：关键词"数橙科技" → 候选片段「数橙」「数橙科」「橙科」「橙科技」「数橙科技」；
+     * - "杭州数橙科技有限公司" 命中「数橙」→ 相关 ✅
+     * - "无锡术成科技有限公司" 只命中「科技」（通用）→ 剔除 ❌
+     * - "瑞幸咖啡(数码科技大厦店)" 只命中「科技」（通用）→ 剔除 ❌
+     */
+    static boolean matchesKeyword(String name, String keyword) {
+        if (name == null || keyword == null) {
+            return false;
+        }
+        String n = name.replace(" ", "");
+        String k = keyword.trim().replace(" ", "");
+        if (k.isEmpty()) {
+            return false;
+        }
+        if (k.length() < 2) {
+            return n.contains(k); // 单字关键词不做片段拆解
+        }
+        // 枚举所有长度 >= 2 的连续片段；命中且该片段不是通用后缀才算相关
+        for (int len = k.length(); len >= 2; len--) {
+            for (int start = 0; start + len <= k.length(); start++) {
+                String segment = k.substring(start, start + len);
+                if (n.contains(segment) && !GENERIC_TOKENS.contains(segment)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private JsonElement execute(HttpUrl url) throws IOException {
