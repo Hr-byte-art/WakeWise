@@ -117,7 +117,8 @@
     <string name="me_risk_balanced">均衡</string>
     <string name="me_risk_conservative">优先准时</string>
     <string name="me_risk_sleep_first">优先睡眠</string>
-    <string name="me_automation">自动化等级：%1$s</string>
+    <string name="me_automation">闹钟调整方式：%1$s</string>
+    <string name="label_automation_hint">闹钟调整方式（AI 建议提前多少时，要不要先问你）</string>
     <string name="me_back">返回</string>
     <string name="me_home_locate">定位当前位置</string>
     <string name="me_home_locating">正在定位…</string>
@@ -158,9 +159,9 @@
         <item>不需要通勤</item>
     </string-array>
     <string-array name="automation_levels">
-        <item>L0 仅观察</item>
-        <item>L1 每次需确认</item>
-        <item>L2 边界内自动</item>
+        <item>不动闹钟（只给建议，按我定的时间响）</item>
+        <item>调整前先问我（推荐，首页点确认才生效）</item>
+        <item>小调整自动生效（只在提前 30 分钟内且把握大时）</item>
     </string-array>
     <string-array name="week_days">
         <item>一</item>
