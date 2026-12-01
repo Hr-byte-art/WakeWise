@@ -202,6 +202,7 @@ public class MeFragment extends Fragment {
                         saveHomeAddress(dialog.inputAddress.getText().toString().trim()))
                 .setNegativeButton(R.string.cancel, null)
                 .show();
+        dialog.btnSearchHome.setOnClickListener(v -> searchHomePoi(dialog));
         dialog.btnLocate.setOnClickListener(v -> {
             dialog.btnLocate.setText(R.string.me_home_locating);
             dialog.btnLocate.setEnabled(false);
@@ -210,6 +211,98 @@ public class MeFragment extends Fragment {
             showing.setOnDismissListener(d -> {
                 dialog.btnLocate.setEnabled(true);
                 dialog.btnLocate.setText(R.string.me_home_locate);
+            });
+        });
+    }
+
+    /**
+     * 家地址 POI 选点：高德 inputtips 搜索（与闹钟目的地同一套），
+     * 选中后落库坐标（ETA 出发点用）+ 名称（展示用）。
+     */
+    private void searchHomePoi(DialogHomeLocationBinding dialog) {
+        String keyword = dialog.inputAddress.getText().toString().trim();
+        if (keyword.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.error_fill_all, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Wiring wiring = Wiring.get(requireContext());
+        String amapKey = wiring.byok.amapKey();
+        if (amapKey == null) {
+            Toast.makeText(requireContext(), R.string.poi_search_no_key, Toast.LENGTH_LONG).show();
+            return;
+        }
+        String city = wiring.loadProfile(requireContext()).getCity();
+        dialog.btnSearchHome.setEnabled(false);
+        Async.run(() -> {
+            java.util.Optional<java.util.List<com.wjh.wakewise.core.travel.AmapPoiSearch.Poi>> result =
+                    new com.wjh.wakewise.core.travel.AmapPoiSearch().search(keyword, city, amapKey);
+            Async.main(() -> {
+                if (binding == null) {
+                    return;
+                }
+                dialog.btnSearchHome.setEnabled(true);
+                if (result.isEmpty()) {
+                    Toast.makeText(requireContext(), R.string.poi_search_failed, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                java.util.List<com.wjh.wakewise.core.travel.AmapPoiSearch.Poi> pois = result.get();
+                if (pois.isEmpty()) {
+                    Toast.makeText(requireContext(), R.string.poi_search_no_result, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                showHomePoiDialog(dialog, pois);
+            });
+        });
+    }
+
+    private void showHomePoiDialog(DialogHomeLocationBinding dialog,
+                                   java.util.List<com.wjh.wakewise.core.travel.AmapPoiSearch.Poi> pois) {
+        String[] labels = new String[pois.size()];
+        for (int i = 0; i < pois.size(); i++) {
+            com.wjh.wakewise.core.travel.AmapPoiSearch.Poi poi = pois.get(i);
+            String tag = poi.sameCity() ? "📍 " : "";
+            String address = poi.address() == null || poi.address().isBlank() ? "" : " · " + poi.address();
+            String cityLabel = poi.city() == null || poi.city().isBlank() ? "" : "（" + poi.city() + "）";
+            labels[i] = tag + poi.name() + address + cityLabel;
+        }
+        int[] selected = {-1};
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.poi_search_title)
+                .setSingleChoiceItems(labels, -1, (d, which) -> selected[0] = which)
+                .setPositiveButton(R.string.confirm, (d, w) -> {
+                    if (selected[0] >= 0) {
+                        com.wjh.wakewise.core.travel.AmapPoiSearch.Poi poi = pois.get(selected[0]);
+                        // 输入框回显"名称（行政区）"，用户能确认选中的是哪个
+                        dialog.inputAddress.setText(poi.displayText());
+                        android.text.Editable text = dialog.inputAddress.getText();
+                        if (text != null) {
+                            dialog.inputAddress.setSelection(text.length());
+                        }
+                        saveHomePoi(poi);
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /** 选点结果落库：坐标（ETA 出发点）+ 名称（展示）。 */
+    private void saveHomePoi(com.wjh.wakewise.core.travel.AmapPoiSearch.Poi poi) {
+        Async.run(() -> {
+            Wiring wiring = Wiring.get(requireContext());
+            com.wjh.wakewise.core.model.UserProfile profile = wiring.loadProfile(requireContext());
+            profile.setHomeLng(new BigDecimal(poi.lng()));
+            profile.setHomeLat(new BigDecimal(poi.lat()));
+            profile.setHomeAddress(poi.name());
+            wiring.saveProfile(requireContext(), profile);
+            currentHomeAddress = poi.name();
+            Async.main(() -> {
+                if (binding == null) {
+                    return;
+                }
+                renderHomeAddress();
+                Toast.makeText(requireContext(),
+                        "家已设为：" + poi.displayText() + " · 坐标已锁定", Toast.LENGTH_LONG).show();
+                PlanResync.request(requireContext());
             });
         });
     }
