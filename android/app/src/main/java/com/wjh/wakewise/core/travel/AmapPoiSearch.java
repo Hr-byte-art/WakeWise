@@ -27,7 +27,11 @@ public class AmapPoiSearch {
 
     static final String DEFAULT_SEARCH_URL = "https://restapi.amap.com/v3/assistant/inputtips";
 
-    public record Poi(String name, String address, String lng, String lat, String city) {
+    /**
+     * @param city     行政区（高德 district，如"浙江省杭州市余杭区"）
+     * @param sameCity 是否命中偏好城市（UI 用于置顶与标记）
+     */
+    public record Poi(String name, String address, String lng, String lat, String city, boolean sameCity) {
     }
 
     private final String searchUrl;
@@ -47,13 +51,18 @@ public class AmapPoiSearch {
     }
 
     /**
-     * 关键字搜索候选地点。
+     * 关键字搜索候选地点（一次全国召回，本地按偏好城市排序）。
      *
-     * @param keyword 用户输入（如"西溪"）
-     * @param city    限定城市（如"杭州"），null 时全国搜索（易出同名歧义）
-     * @param key     高德 Web 服务 key
+     * 设计说明：城市是「排序参考」而非「硬过滤」——
+     * - 不做 city 过滤：换城市自动适配，异地注册的公司/跨城通勤也能选到；
+     * - 偏好城市命中项排在前面并标记 sameCity，用户一眼分辨；
+     * - 只发一次请求（不做"城内无果再全国重搜"的二次往返）。
+     *
+     * @param keyword      用户输入（如"西溪"）
+     * @param preferredCity 期望城市（如"杭州"，来自本地画像），可为 null
+     * @param key          高德 Web 服务 key
      */
-    public Optional<List<Poi>> search(String keyword, String city, String key) {
+    public Optional<List<Poi>> search(String keyword, String preferredCity, String key) {
         if (key == null || key.isBlank() || keyword == null || keyword.isBlank()) {
             return Optional.empty();
         }
@@ -62,9 +71,11 @@ public class AmapPoiSearch {
                     .addQueryParameter("key", key)
                     .addQueryParameter("keywords", keyword.trim())
                     .addQueryParameter("datatype", "all"); // POI + 公交站 + 区域都召回
-            if (city != null && !city.isBlank()) {
-                builder.addQueryParameter("city", city.trim())
-                        .addQueryParameter("citylimit", "true"); // 限定城市，压同名歧义
+            // 注意：不传 city/citylimit——传了就是硬过滤，换城市或异地注册会搜不到
+            if (preferredCity != null && !preferredCity.isBlank()) {
+                // city 参数在 inputtips 中仅作权重参考（配合 citylimit=false 不过滤）
+                builder.addQueryParameter("city", preferredCity.trim())
+                        .addQueryParameter("citylimit", "false");
             }
             JsonElement root = execute(builder.build());
             if (root == null) {
@@ -97,9 +108,14 @@ public class AmapPoiSearch {
                 if (address.isBlank()) {
                     address = text(tip, "district");
                 }
+                String district = text(tip, "district");
+                boolean sameCity = preferredCity != null && !preferredCity.isBlank()
+                        && district.contains(preferredCity.trim());
                 result.add(new Poi(text(tip, "name"), address, parts[0].trim(), parts[1].trim(),
-                        text(tip, "district")));
+                        district, sameCity));
             }
+            // 偏好城市命中项置顶（稳定排序，保留高德原始相关度序）
+            result.sort(java.util.Comparator.comparing((Poi p) -> !p.sameCity()));
             return Optional.of(result);
         } catch (Exception e) {
             return Optional.empty();

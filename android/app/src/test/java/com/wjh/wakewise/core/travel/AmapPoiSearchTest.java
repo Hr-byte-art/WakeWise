@@ -38,34 +38,41 @@ public class AmapPoiSearchTest {
         server.enqueue(new MockResponse().setBody("""
                 {"status":"1","tips":[
                   {"name":"西溪国家湿地公园","address":"天目山路518号","location":"120.061159,30.255079","district":"浙江省杭州市西湖区"},
+                  {"name":"南京西溪花园","address":"","location":"118.7,32.0","district":"江苏省南京市鼓楼区"},
                   {"name":"西溪湿地北门","address":"","location":"120.06,30.26","district":"浙江省杭州市西湖区"}]}
                 """));
         Optional<List<AmapPoiSearch.Poi>> result = search.search("西溪", "杭州", "test-key");
 
         assertThat(result).isPresent();
         List<AmapPoiSearch.Poi> pois = result.get();
-        assertThat(pois).hasSize(2);
+        assertThat(pois).hasSize(3);
         assertThat(pois.get(0).name()).isEqualTo("西溪国家湿地公园");
         assertThat(pois.get(0).address()).isEqualTo("天目山路518号");
         assertThat(pois.get(0).lng()).isEqualTo("120.061159");
         assertThat(pois.get(0).lat()).isEqualTo("30.255079");
         assertThat(pois.get(0).city()).contains("杭州市");
+        assertThat(pois.get(0).sameCity()).isTrue();
+        // 偏好城市命中项置顶：杭州的两条在前，南京那条排最后
+        assertThat(pois.get(1).sameCity()).isTrue();
+        assertThat(pois.get(2).name()).isEqualTo("南京西溪花园");
+        assertThat(pois.get(2).sameCity()).isFalse();
         // 地址为空回落 district，保证候选行可辨识
-        assertThat(pois.get(1).address()).contains("杭州市西湖区");
+        assertThat(pois.get(2).address()).contains("南京市");
 
         RecordedRequest recorded = server.takeRequest();
         String query = recorded.getPath();
         // 关键字/城市在 query 中是 URL 编码的（OkHttp 自动编码）
         assertThat(query).contains("keywords=%E8%A5%BF%E6%BA%AA").contains("city=%E6%9D%AD%E5%B7%9E")
-                .contains("citylimit=true").contains("datatype=all");
+                // 关键：citylimit=false —— 城市只做排序参考，绝不做硬过滤
+                .contains("citylimit=false").contains("datatype=all");
     }
 
     @Test
-    public void cityNullSearchesNationwideWithoutCitylimit() throws Exception {
+    public void noPreferredCitySendsNoCityParams() throws Exception {
         server.enqueue(new MockResponse().setBody("{\"status\":\"1\",\"tips\":[]}"));
         search.search("西溪", null, "test-key");
         String query = server.takeRequest().getPath();
-        assertThat(query).doesNotContain("citylimit");
+        assertThat(query).doesNotContain("city=").doesNotContain("citylimit");
     }
 
     @Test

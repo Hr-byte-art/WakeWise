@@ -241,19 +241,9 @@ public class AlarmEditFragment extends Fragment {
                 .loadProfile(requireContext()).getCity();
         binding.btnSearchDestination.setEnabled(false);
         Async.run(() -> {
-            AmapPoiSearch poiSearch = new AmapPoiSearch();
-            java.util.Optional<java.util.List<AmapPoiSearch.Poi>> first =
-                    poiSearch.search(keyword, city, amapKey);
-            // 城市内无结果时去掉城市限制重搜一次：公司/小区常登记在异地，
-            // 或画像城市与实际通勤城市不一致（高德 App 也是全国召回）
-            java.util.Optional<java.util.List<AmapPoiSearch.Poi>> result = first;
-            if (first.isPresent() && first.get().isEmpty()) {
-                java.util.Optional<java.util.List<AmapPoiSearch.Poi>> nationwide =
-                        poiSearch.search(keyword, null, amapKey);
-                if (nationwide.isPresent() && !nationwide.get().isEmpty()) {
-                    result = nationwide;
-                }
-            }
+            // 一次全国召回，客户端内部按偏好城市排序（不做城市硬过滤，换城市自动适配）
+            java.util.Optional<java.util.List<AmapPoiSearch.Poi>> result =
+                    new AmapPoiSearch().search(keyword, city, amapKey);
             final java.util.Optional<java.util.List<AmapPoiSearch.Poi>> resolved = result;
             Async.main(() -> {
                 if (binding == null) {
@@ -280,8 +270,10 @@ public class AlarmEditFragment extends Fragment {
         for (int i = 0; i < pois.size(); i++) {
             AmapPoiSearch.Poi poi = pois.get(i);
             String address = poi.address() == null || poi.address().isBlank() ? "" : " · " + poi.address();
+            // 同城项前置标记，异地项标出所在行政区——用户一眼分辨是否需要跨城
+            String tag = poi.sameCity() ? "📍 " : "";
             String cityLabel = poi.city() == null || poi.city().isBlank() ? "" : "（" + poi.city() + "）";
-            labels[i] = poi.name() + address + cityLabel;
+            labels[i] = tag + poi.name() + address + cityLabel;
         }
         int[] selected = {-1};
         new androidx.appcompat.app.AlertDialog.Builder(requireContext())
