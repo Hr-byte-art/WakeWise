@@ -48,6 +48,7 @@ public final class LocalMorningBrief {
      */
     public static MorningContextDto build(Context context, boolean pullWeather) {
         Wiring wiring = Wiring.get(context);
+        android.util.Log.d("BriefPerf", "wiring init: " + (android.os.SystemClock.elapsedRealtime() - t0) + "ms");
         UserProfile user = wiring.loadProfile(context);
         ZoneId zone = ZoneId.of(user.getTimezone());
         LocalAlarmStore db = LocalAlarmStore.get(context);
@@ -58,10 +59,12 @@ public final class LocalMorningBrief {
 
         // 1. 下一个计划：同闹钟取最新活跃计划（后端 pending 语义）
         fillPlan(context, wiring, db, dto);
+        android.util.Log.d("BriefPerf", "fillPlan: " + (android.os.SystemClock.elapsedRealtime() - t1) + "ms");
         // 2. 天气（无计划时也展示，对齐后端"明天有闹钟才统计 traffic"的行为）
         WeatherRisk risk = pullWeather
                 ? pullWeather(wiring, user, zone, context, dto)
                 : fillWeather(wiring, user, zone, context, dto);
+        android.util.Log.d("BriefPerf", "weather: " + (android.os.SystemClock.elapsedRealtime() - t2) + "ms");
         // 2.5 穿搭建议（天气可用时；纯函数，无额外网络）
         if (risk != null && risk.available()) {
             dto.outfit = com.wjh.wakewise.core.weather.OutfitAdvisor.advise(risk);
@@ -69,6 +72,7 @@ public final class LocalMorningBrief {
         dto.weatherRisk = risk;
         // 3. 明日首个日程（本地 CalendarProvider，增强链路）
         fillFirstEvent(context, dto);
+        android.util.Log.d("BriefPerf", "calendar: " + (android.os.SystemClock.elapsedRealtime() - t3) + "ms");
         // 4. 校准信息
         fillCalibration(db, dto);
         return dto;

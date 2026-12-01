@@ -13,6 +13,15 @@ public class WakeWiseApp extends Application {
     public void onCreate() {
         super.onCreate();
         createChannels();
+        // 预热单机版总装（Room 建库 + Keystore 握手 ~400-700ms）：后台线程提前初始化，
+        // 首页进来时 Wiring.get() 已就绪，不再卡首屏渲染关键路径
+        new Thread(() -> {
+            try {
+                com.wjh.wakewise.domain.Wiring.get(this);
+            } catch (Exception ignored) {
+                // 预热失败不阻塞启动；首次使用时会再初始化并按需报错
+            }
+        }, "wiring-warmup").start();
     }
 
     private void createChannels() {

@@ -59,12 +59,29 @@ public class HomeFragment extends Fragment {
         binding.txtOffline.setVisibility(View.GONE);
         // 第一段：秒显缓存（纯本地 Room 读取，不打网络）——消除每次进首页的 --:-- 闪烁
         Async.run(() -> {
+            // 第零段：上次渲染结果直接上屏（MorningBriefStore 一条主键读 + Gson，
+            // 无 Wiring 依赖——Wiring 冷初始化 700ms 是旧方案 --:-- 的元凶）
+            MorningContextDto last = null;
+            try {
+                last = MorningBriefStore.read(requireContext());
+            } catch (Exception ignored) {
+            }
+            MorningContextDto displayed = last;
+            if (displayed != null) {
+                Async.main(() -> {
+                    if (binding != null) {
+                        render(displayed);
+                    }
+                });
+            }
+            android.util.Log.d("HomeRefresh", "phase0 done, hasData=" + (last != null));
             MorningContextDto cached = null;
             try {
                 cached = LocalMorningBrief.build(requireContext(), false);
             } catch (Exception ignored) {
                 // 缓存读失败就等下面的网络刷新
             }
+            android.util.Log.d("HomeRefresh", "phase1 done, hasData=" + (cached != null));
             MorningContextDto first = cached;
             if (first != null) {
                 Async.main(() -> render(first));
@@ -72,6 +89,7 @@ public class HomeFragment extends Fragment {
             // 第二段：每个进程第一次进首页拉一次最新天气（预报更新粒度远大于
             // 进程生命周期内的页面往返），之后 onResume 只走缓存，秒显零网络。
             // 天气快照的 2h TTL 缓存兜底跨次启动的时效性。
+            android.util.Log.d("HomeRefresh", "phase2 start, fetch=" + fetchWeather);
             MorningContextDto fresh = null;
             try {
                 fresh = LocalMorningBrief.build(requireContext(), fetchWeather);
