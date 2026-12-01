@@ -22,6 +22,7 @@ import androidx.fragment.app.Fragment;
 import com.wjh.wakewise.R;
 import com.wjh.wakewise.calendar.TomorrowEventFinder;
 import com.wjh.wakewise.common.Async;
+import com.wjh.wakewise.core.travel.AmapPoiSearch;
 import com.wjh.wakewise.core.decision.WakePlan;
 import com.wjh.wakewise.core.model.Alarm;
 import com.wjh.wakewise.core.model.AlarmRule;
@@ -50,6 +51,9 @@ public class AlarmEditFragment extends Fragment {
     private String selectedTime = "08:45";
     /** 编辑模式：非空表示更新该闹钟（null = 新建）。 */
     private String editingAlarmId;
+    /** 选点得到的目的地坐标（POI 搜索选中后写入，保存时落库）；null 表示未选点。 */
+    private String selectedDestLng;
+    private String selectedDestLat;
 
     /** 编辑已有闹钟：载入现有字段，保存时更新。 */
     public static AlarmEditFragment forEdit(String alarmId) {
@@ -110,6 +114,7 @@ public class AlarmEditFragment extends Fragment {
 
         binding.btnSave.setOnClickListener(v -> save());
         binding.btnPreview.setOnClickListener(v -> preview());
+        binding.btnSearchDestination.setOnClickListener(v -> searchDestination());
         if (getArguments() != null) {
             editingAlarmId = getArguments().getString("editingAlarmId");
         }
@@ -147,6 +152,8 @@ public class AlarmEditFragment extends Fragment {
                     if (entity.destinationLabel != null) {
                         binding.inputDestination.setText(entity.destinationLabel);
                     }
+                    selectedDestLng = entity.destLng;
+                    selectedDestLat = entity.destLat;
                     if (entity.travelMode != null) {
                         for (int i = 0; i < TRAVEL_MODE_CODES.length; i++) {
                             if (TRAVEL_MODE_CODES[i].equals(entity.travelMode)) {
@@ -216,6 +223,70 @@ public class AlarmEditFragment extends Fragment {
                         Toast.LENGTH_LONG).show();
             });
         });
+    }
+
+    /** 目的地选点：高德 POI 关键字搜索（限定画像城市，压同名歧义），弹候选单选。 */
+    private void searchDestination() {
+        String keyword = binding.inputDestination.getText().toString().trim();
+        if (keyword.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.error_fill_all, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String amapKey = com.wjh.wakewise.domain.Wiring.get(requireContext()).byok.amapKey();
+        if (amapKey == null) {
+            Toast.makeText(requireContext(), R.string.poi_search_no_key, Toast.LENGTH_LONG).show();
+            return;
+        }
+        String city = com.wjh.wakewise.domain.Wiring.get(requireContext())
+                .loadProfile(requireContext()).getCity();
+        binding.btnSearchDestination.setEnabled(false);
+        Async.run(() -> {
+            java.util.Optional<java.util.List<AmapPoiSearch.Poi>> result =
+                    new AmapPoiSearch().search(keyword, city, amapKey);
+            Async.main(() -> {
+                if (binding == null) {
+                    return;
+                }
+                binding.btnSearchDestination.setEnabled(true);
+                if (result.isEmpty()) {
+                    Toast.makeText(requireContext(), R.string.poi_search_failed, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                java.util.List<AmapPoiSearch.Poi> pois = result.get();
+                if (pois.isEmpty()) {
+                    Toast.makeText(requireContext(), R.string.poi_search_no_result, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                showPoiDialog(pois);
+            });
+        });
+    }
+
+    /** 候选弹窗：名称 + 地址（+城市）；选中回填名称与坐标。 */
+    private void showPoiDialog(java.util.List<AmapPoiSearch.Poi> pois) {
+        String[] labels = new String[pois.size()];
+        for (int i = 0; i < pois.size(); i++) {
+            AmapPoiSearch.Poi poi = pois.get(i);
+            String address = poi.address() == null || poi.address().isBlank() ? "" : " · " + poi.address();
+            String cityLabel = poi.city() == null || poi.city().isBlank() ? "" : "（" + poi.city() + "）";
+            labels[i] = poi.name() + address + cityLabel;
+        }
+        int[] selected = {-1};
+        new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                .setTitle(R.string.poi_search_title)
+                .setSingleChoiceItems(labels, -1, (d, which) -> selected[0] = which)
+                .setPositiveButton(R.string.confirm, (d, w) -> {
+                    if (selected[0] >= 0) {
+                        AmapPoiSearch.Poi poi = pois.get(selected[0]);
+                        binding.inputDestination.setText(poi.name());
+                        selectedDestLng = poi.lng();
+                        selectedDestLat = poi.lat();
+                        Toast.makeText(requireContext(),
+                                "已选：" + poi.name() + "（坐标已锁定）", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
     private void save() {
@@ -294,6 +365,15 @@ public class AlarmEditFragment extends Fragment {
             alarm.setRecurrence(recurrence);
             alarm.setDestinationLabel(destinationLabel);
             alarm.setTravelMode(travelMode == null ? null : Alarm.TravelMode.valueOf(travelMode));
+            // 选点坐标随表单一起进 core 模型：预览与保存同口径（ETA 直接用坐标，免再地理编码）
+            if (selectedDestLng != null && selectedDestLat != null) {
+                try {
+                    alarm.setDestLng(new java.math.BigDecimal(selectedDestLng));
+                    alarm.setDestLat(new java.math.BigDecimal(selectedDestLat));
+                } catch (NumberFormatException ignored) {
+                    // 坐标异常：回落地理编码
+                }
+            }
             alarm.setEnabled(true);
             return alarm;
         }
