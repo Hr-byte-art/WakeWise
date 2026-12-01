@@ -196,4 +196,19 @@
     <string name="poi_search_failed">搜索失败，请检查网络后重试</string>
     <string name="poi_search_title">选择目的地</string>
     <string name="poi_no_home_hint">提示：先在「我的」页设置常驻地址（家），ETA 将从家出发计算</string>
+    <!-- 负一屏（我的）分组列表 -->
+    <string name="me_label_city">城市</string>
+    <string name="me_label_risk">风险偏好</string>
+    <string name="me_label_automation">闹钟调整方式</string>
+    <string name="me_section_location">位置（天气与通勤的来源）</string>
+    <string name="me_section_more">服务与维护</string>
+    <string name="me_row_city_title">城市</string>
+    <string name="me_row_city_sub">决定天气数据位置</string>
+    <string name="me_row_home_title">常驻地址（家）</string>
+    <string name="me_row_home_sub">真实通勤时间的出发点</string>
+    <string name="me_row_settings_title">外部服务与凭据</string>
+    <string name="me_row_settings_sub">自带高德 key / LLM（可选）</string>
+    <string name="me_row_recompute_title">立即重算明早计划</string>
+    <string name="me_row_recompute_sub">改了闹钟设置后不用等夜间自动评估</string>
+    <string name="me_footer_local_only">数据仅保存在本机 · 单机版</string>
 </resources>

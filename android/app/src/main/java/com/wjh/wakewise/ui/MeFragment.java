@@ -125,16 +125,18 @@ public class MeFragment extends Fragment {
         }
         binding.txtDisplayName.setText(profile.getDisplayName() == null ? "知晨用户" : profile.getDisplayName());
         binding.txtEmail.setText("本地模式 · 无需账号");
-        binding.txtCity.setText(getString(R.string.me_city, profile.getCity() == null ? "-" : profile.getCity()));
-        binding.txtRiskPreference.setText(getString(R.string.me_risk_preference,
-                riskLabel(profile.getRiskPreference())));
+        binding.txtCity.setText(profile.getCity() == null ? "未设置" : profile.getCity());
+        binding.txtRiskPreference.setText(riskLabel(profile.getRiskPreference()));
         String[] levels = getResources().getStringArray(R.array.automation_levels);
         int level = Math.max(0, Math.min(levels.length - 1, profile.getAutomationLevel()));
-        binding.txtAutomation.setText(getString(R.string.me_automation, levels[level]));
+        // 选项文案较长，画像区只显示前缀（到第一个"（"）
+        String levelText = levels[level];
+        int paren = levelText.indexOf('（');
+        binding.txtAutomation.setText(paren > 0 ? levelText.substring(0, paren) : levelText);
         currentHomeAddress = profile.getHomeAddress();
-        binding.btnCity.setText(profile.getCity() == null || profile.getCity().isBlank()
-                ? getString(R.string.me_set_city)
-                : getString(R.string.me_city_button, profile.getCity()));
+        binding.txtCityValue.setText(profile.getCity() == null || profile.getCity().isBlank()
+                ? getString(R.string.me_row_city_sub)
+                : profile.getCity());
         renderHomeAddress();
     }
 
@@ -182,7 +184,7 @@ public class MeFragment extends Fragment {
                 if (binding == null) {
                     return;
                 }
-                binding.btnCity.setText(getString(R.string.me_city_button, city));
+                binding.txtCityValue.setText(city);
                 Toast.makeText(requireContext(), getString(R.string.me_city_saved, city),
                         Toast.LENGTH_SHORT).show();
                 // 触发一次本地重排：天气快照作废重拉 + 评估计划
@@ -428,9 +430,9 @@ public class MeFragment extends Fragment {
     }
 
     private void renderHomeAddress() {
-        binding.btnHomeAddress.setText(currentHomeAddress == null || currentHomeAddress.isEmpty()
-                ? getString(R.string.stats_home_unset)
-                : getString(R.string.stats_home_value, currentHomeAddress));
+        binding.txtHomeValue.setText(currentHomeAddress == null || currentHomeAddress.isEmpty()
+                ? getString(R.string.me_row_home_sub)
+                : currentHomeAddress);
     }
 
     @Override
