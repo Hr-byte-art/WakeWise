@@ -71,6 +71,7 @@ public final class LocalMorningBrief {
         fillFirstEvent(context, dto);
         // 4. 校准信息
         fillCalibration(db, dto);
+
         return dto;
     }
 
@@ -218,6 +219,48 @@ public final class LocalMorningBrief {
             }
         } catch (Exception ignored) {
             // 日历是增强链路
+        }
+    }
+
+    /** 从决策历史读回 factors（JSON）并解析为 WakePlan.Factor 列表。 */
+    private static java.util.List<com.wjh.wakewise.core.decision.WakePlan.Factor> parseFactors(
+            String planId, LocalAlarmStore db) {
+        try {
+            com.wjh.wakewise.data.local.DecisionHistoryEntity history =
+                    db.decisionHistoryDao().findByPlanId(planId);
+            if (history == null || history.factorContributionJson == null) {
+                return java.util.List.of();
+            }
+            com.google.gson.JsonArray arr = com.google.gson.JsonParser
+                    .parseString(history.factorContributionJson).getAsJsonArray();
+            java.util.List<com.wjh.wakewise.core.decision.WakePlan.Factor> factors = new java.util.ArrayList<>();
+            for (com.google.gson.JsonElement el : arr) {
+                if (!el.isJsonObject()) {
+                    continue;
+                }
+                com.google.gson.JsonObject obj = el.getAsJsonObject();
+                factors.add(new com.wjh.wakewise.core.decision.WakePlan.Factor(
+                        obj.get("code").getAsString(),
+                        obj.get("impactMinutes").getAsInt(),
+                        obj.get("label").getAsString()));
+            }
+            return factors;
+        } catch (Exception e) {
+            return java.util.List.of();
+        }
+    }
+
+    /** 从交通快照还原 TravelTime（判断是否用了真实 ETA）。 */
+    private static com.wjh.wakewise.core.travel.TravelTime travelFromSnapshot(
+            LocalAlarmStore db, MorningContextDto dto) {
+        try {
+            if (dto.traffic == null || dto.traffic.etaP50Minutes <= 0) {
+                return com.wjh.wakewise.core.travel.TravelTime.unavailable();
+            }
+            return new com.wjh.wakewise.core.travel.TravelTime(
+                    true, dto.traffic.etaP50Minutes, 0.90);
+        } catch (Exception e) {
+            return com.wjh.wakewise.core.travel.TravelTime.unavailable();
         }
     }
 

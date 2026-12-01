@@ -60,11 +60,21 @@
 
                 <TextView
                     android:id="@+id/txt_delta"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textSize="14sp"
+                    android:textSize="18sp"
                     android:textStyle="bold"
                     android:textColor="@color/primary" />
+
+                <TextView
+                    android:id="@+id/txt_reasons"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textSize="14sp"
+                    android:lineSpacingExtra="5dp"
+                    android:textColor="@color/text_primary"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/txt_explanation"
@@ -131,6 +141,15 @@
                     android:textSize="13sp"
                     android:textColor="@color/text_primary"
                     android:alpha="0.7" />
+
+                <TextView
+                    android:id="@+id/txt_weather_detail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textSize="13sp"
+                    android:textColor="@color/text_primary"
+                    android:alpha="0.75" />
 
                 <TextView
                     android:id="@+id/txt_traffic"

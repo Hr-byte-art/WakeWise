@@ -27,6 +27,8 @@ public final class LocalDtos {
         public com.wjh.wakewise.core.weather.OutfitAdvisor.Result outfit;
         /** 原始天气风险（首页渲染体感/风力明细用）。 */
         public com.wjh.wakewise.core.weather.WeatherRisk weatherRisk;
+        /** 用户视角的调整原因（中文真实原因，替代引擎内部数学项）。 */
+        public java.util.List<com.wjh.wakewise.core.decision.ReasonExplainer.Reason> reasons;
     }
 
     /** 行为学习校准信息（无记录时为空；prep 两项为准备时长比率校准，可空）。 */

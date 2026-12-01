@@ -43,6 +43,12 @@ public class WeatherSnapshotEntity {
     /** 晨间窗口内最大阵风（km/h）。 */
     public double windGustKmh;
 
+    /** 晨间最大紫外线指数。 */
+    public double uvIndex;
+
+    /** 晨间平均相对湿度（%）。 */
+    public double humidity;
+
     public String alertLevel;
 
     public double qualityScore = 0.95;

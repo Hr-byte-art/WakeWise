@@ -71,6 +71,22 @@ public final class OutfitAdvisor {
             items.add(new Advice(KIND_RAIN, "可能有零星小雨，带把折叠伞更稳妥"));
         }
 
+        // 3.5 紫外线：防晒提示（白天出门相关）
+        if (weather.uvLevel() >= 2) {
+            items.add(new Advice(KIND_TIP, weather.uvLevel() >= 3
+                    ? String.format(Locale.US, "紫外线很强（UV %.1f），务必防晒：帽子/墨镜/防晒霜", weather.uvIndex())
+                    : String.format(Locale.US, "紫外线较强（UV %.1f），建议涂防晒", weather.uvIndex())));
+        }
+
+        // 3.6 湿度：影响体感（闷热/干冷）
+        if (weather.humidity() >= 80) {
+            items.add(new Advice(KIND_TIP, String.format(Locale.US,
+                    "湿度较高（%.0f%%），衣物选透气排汗的", weather.humidity())));
+        } else if (weather.humidity() > 0 && weather.humidity() <= 30) {
+            items.add(new Advice(KIND_TIP, String.format(Locale.US,
+                    "空气干燥（%.0f%%），注意补水与润肤", weather.humidity())));
+        }
+
         // 4. 附加提示：昼夜温差、极端温度
         if (feels <= 0) {
             items.add(new Advice(KIND_TIP, "体感低于冰点，注意保暖防滑"));

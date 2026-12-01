@@ -18,7 +18,11 @@ public record WeatherRisk(
         /** 最大风速（km/h，晨间窗口内最大值）；数据缺失为 0。 */
         double windSpeedKmh,
         /** 最大阵风（km/h）；数据缺失为 0。 */
-        double windGustKmh) {
+        double windGustKmh,
+        /** 晨间最大紫外线指数（0-11+）；缺测为 0。 */
+        double uvIndex,
+        /** 晨间平均相对湿度（%）；缺测为 0。 */
+        double humidity) {
 
     public static final String LEVEL_NONE = "NONE";
     public static final String LEVEL_LIGHT = "LIGHT";
@@ -26,14 +30,30 @@ public record WeatherRisk(
     public static final String LEVEL_HEAVY = "HEAVY";
 
     public static WeatherRisk unavailable() {
-        return new WeatherRisk(false, LEVEL_NONE, 0, 0, 0, null, null, 0.0, 0, 0, 0);
+        return new WeatherRisk(false, LEVEL_NONE, 0, 0, 0, null, null, 0.0, 0, 0, 0, 0, 0);
     }
 
-    /** 兼容旧调用点的八参构造：体感/风力缺省（不参与穿搭建议）。 */
+    /** 兼容旧调用点的八参构造：体感/风力/UV/湿度缺省。 */
     public WeatherRisk(boolean available, String level, double precipProbability, double precipMm,
                        double temperatureC, Integer weatherCode, String alertLevel, double qualityScore) {
         this(available, level, precipProbability, precipMm, temperatureC, weatherCode, alertLevel,
-                qualityScore, temperatureC, 0, 0);
+                qualityScore, temperatureC, 0, 0, 0, 0);
+    }
+
+    /** 十一参兼容构造（UV/湿度缺省）。 */
+    public WeatherRisk(boolean available, String level, double precipProbability, double precipMm,
+                       double temperatureC, Integer weatherCode, String alertLevel, double qualityScore,
+                       double apparentTemperatureC, double windSpeedKmh, double windGustKmh) {
+        this(available, level, precipProbability, precipMm, temperatureC, weatherCode, alertLevel,
+                qualityScore, apparentTemperatureC, windSpeedKmh, windGustKmh, 0, 0);
+    }
+
+    /** 紫外线等级：0-2 低 / 3-5 中 / 6-7 高 / 8+ 很高。 */
+    public int uvLevel() {
+        if (uvIndex < 3) return 0;
+        if (uvIndex < 6) return 1;
+        if (uvIndex < 8) return 2;
+        return 3;
     }
 
     /** 风力等级（蒲福风级简化：按 km/h 分档，用于穿搭与出行提示）。 */

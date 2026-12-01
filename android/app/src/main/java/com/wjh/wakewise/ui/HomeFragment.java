@@ -156,6 +156,26 @@ public class HomeFragment extends Fragment {
                         : (plan.deltaMinutes < 0
                         ? getString(R.string.home_delta_early, -plan.deltaMinutes)
                         : getString(R.string.home_delta_late, plan.deltaMinutes)));
+                // 用户视角的原因列表（替代引擎数学项）：图标 + 加粗标题 + 量化依据
+                if (context.reasons != null && !context.reasons.isEmpty()) {
+                    StringBuilder sb = new StringBuilder();
+                    for (com.wjh.wakewise.core.decision.ReasonExplainer.Reason r : context.reasons) {
+                        if (sb.length() > 0) {
+                            sb.append('\n');
+                        }
+                        sb.append(r.icon()).append(' ')
+                                .append("**").append(r.title()).append("**");
+                        if (r.detail() != null && !r.detail().isBlank()) {
+                            sb.append(" — ").append(r.detail());
+                        }
+                    }
+                    // 用 SpannableString 让标题加粗（Markdown 在 TextView 不生效）
+                    binding.txtReasons.setText(boldTitles(sb.toString()));
+                    binding.txtReasons.setVisibility(View.VISIBLE);
+                } else {
+                    binding.txtReasons.setVisibility(View.GONE);
+                }
+
                 binding.btnConfirm.setVisibility(awaiting ? View.VISIBLE : View.GONE);
                 binding.btnRevert.setVisibility(!awaiting && adjustable ? View.VISIBLE : View.GONE);
             } else {
@@ -196,6 +216,28 @@ public class HomeFragment extends Fragment {
         } else {
             binding.cardWeather.setVisibility(View.GONE);
         }
+        // 天气明细：体感 · 风力 · 紫外线 · 湿度
+        com.wjh.wakewise.core.weather.WeatherRisk risk = context.weatherRisk;
+        if (risk != null && risk.available()) {
+            StringBuilder detail = new StringBuilder();
+            detail.append(String.format(java.util.Locale.US, "体感 %.0f°C", risk.apparentTemperatureC()));
+            if (risk.windLevel() >= 2) {
+                detail.append(String.format(java.util.Locale.US, " · 风力 %d 级", risk.windLevel()));
+            }
+            if (risk.uvIndex() > 0) {
+                String[] uvLabels = {"低", "中", "高", "很高"};
+                detail.append(" · 紫外线").append(uvLabels[Math.min(3, risk.uvLevel())]);
+                detail.append(String.format(java.util.Locale.US, "（%.1f）", risk.uvIndex()));
+            }
+            if (risk.humidity() > 0) {
+                detail.append(String.format(java.util.Locale.US, " · 湿度 %.0f%%", risk.humidity()));
+            }
+            binding.txtWeatherDetail.setText(detail.toString());
+            binding.txtWeatherDetail.setVisibility(View.VISIBLE);
+        } else {
+            binding.txtWeatherDetail.setVisibility(View.GONE);
+        }
+
         if (context.traffic != null && context.traffic.etaP50Minutes > 0) {
             String line = getString(R.string.home_traffic, context.traffic.etaP50Minutes,
                     context.traffic.etaP90Minutes);
@@ -264,6 +306,29 @@ public class HomeFragment extends Fragment {
                 refresh(true);  // 用户主动操作后允许再拉一次（确认/恢复改变了计划）
             });
         });
+    }
+
+    /** 把 "**标题**" 转成加粗 Spannable（TextView 不解析 Markdown）。 */
+    private static CharSequence boldTitles(String text) {
+        android.text.SpannableString spannable = new android.text.SpannableString(text);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\*\\*(.+?)\\*\\*")
+                .matcher(spannable);
+        while (m.find()) {
+            spannable.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                    m.start(), m.end(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        // 去掉标记符号（从后往前删，避免位移）
+        String plain = spannable.toString();
+        java.util.List<int[]> ranges = new java.util.ArrayList<>();
+        java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("\\*\\*").matcher(plain);
+        while (m2.find()) {
+            ranges.add(new int[]{m2.start(), m2.end()});
+        }
+        android.text.SpannableStringBuilder builder = new android.text.SpannableStringBuilder(spannable);
+        for (int i = ranges.size() - 1; i >= 0; i--) {
+            builder.delete(ranges.get(i)[0], ranges.get(i)[1]);
+        }
+        return builder;
     }
 
     private static String hhmm(String iso) {

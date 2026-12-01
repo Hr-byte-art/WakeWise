@@ -82,6 +82,8 @@ public class CachedWeatherSource implements OfflineDecisionOrchestrator.WeatherS
             entity.apparentTemperatureC = snapshot.get().apparentTemperatureC();
             entity.windSpeedKmh = snapshot.get().windSpeedKmh();
             entity.windGustKmh = snapshot.get().windGustKmh();
+            entity.uvIndex = snapshot.get().uvIndex();
+            entity.humidity = snapshot.get().humidity();
             entity.alertLevel = snapshot.get().alertLevel();
             entity.expiresAt = now + CACHE_TTL.toMillis();
             entity.createdAt = now;
