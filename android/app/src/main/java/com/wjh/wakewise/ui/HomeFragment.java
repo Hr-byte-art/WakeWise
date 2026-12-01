@@ -52,16 +52,33 @@ public class HomeFragment extends Fragment {
 
     private void refresh() {
         binding.txtOffline.setVisibility(View.GONE);
+        // 第一段：秒显缓存（纯本地 Room 读取，不打网络）——消除每次进首页的 --:-- 闪烁
         Async.run(() -> {
+            MorningContextDto cached = null;
             try {
-                // 首页进入即主动拉一次天气（失败静默回落缓存快照）；ETA 仍只读缓存
-                MorningContextDto brief = LocalMorningBrief.build(requireContext(), true);
-                // 落一份缓存，响铃页兜底用
-                MorningBriefStore.write(requireContext(), brief);
+                cached = LocalMorningBrief.build(requireContext(), false);
+            } catch (Exception ignored) {
+                // 缓存读失败就等下面的网络刷新
+            }
+            MorningContextDto first = cached;
+            if (first != null) {
+                Async.main(() -> render(first));
+            }
+            // 第二段：后台拉最新天气，成功再覆盖渲染（失败静默保留缓存内容）
+            MorningContextDto fresh = null;
+            try {
+                fresh = LocalMorningBrief.build(requireContext(), true);
+                MorningBriefStore.write(requireContext(), fresh);
                 // 天气快照可能已更新，顺带刷新桌面小组件（无组件时为空操作）
                 com.wjh.wakewise.widget.OutfitWidgetProvider.requestUpdate(requireContext(), false);
-                Async.main(() -> render(brief));
-            } catch (Exception e) {
+            } catch (Exception ignored) {
+                // 网络失败：保留缓存渲染，不显示错误（缓存本身就是兜底）
+            }
+            MorningContextDto second = fresh;
+            if (second != null) {
+                Async.main(() -> render(second));
+            } else if (first == null) {
+                // 缓存与网络都失败：才显示离线提示
                 Async.main(() -> {
                     if (binding != null) {
                         binding.txtOffline.setVisibility(View.VISIBLE);
