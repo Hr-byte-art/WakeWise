@@ -23,6 +23,7 @@ import com.wjh.wakewise.domain.Wiring;
 
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -58,6 +59,7 @@ public class PlanSyncWorker extends Worker {
         try {
             scheduleFixedAlarms(context);
             rearmPendingPlans(context);
+            scheduleBaselineFallback(context);
             return Result.success();
         } catch (Exception e) {
             return Result.retry();
@@ -87,6 +89,66 @@ public class PlanSyncWorker extends Worker {
             store.scheduledAlarmDao().upsert(scheduled);
             AlarmScheduler.schedule(context, scheduled);
         }
+    }
+
+    /**
+     * PROPOSED 计划的基线兜底布防（幂等，落在 rearmPendingPlans 之后）：
+     * ARRIVE_BY + 自动化等级 < 2 时计划停在 PROPOSED，等用户确认才 DISPATCHING；
+     * 但"AI 可以失败，闹钟不能"——没人确认也要按基线时间响。
+     * 用真实 planId（响铃/关闭事件正常落到该计划，贪睡查找天然工作）；
+     * 用户确认后 rearmPendingPlans 下轮用推荐时间替换本兜底行。
+     */
+    private void scheduleBaselineFallback(Context context) {
+        Wiring wiring = Wiring.get(context);
+        LocalAlarmStore store = LocalAlarmStore.get(context);
+        for (AlarmEntity entity : store.alarmDao().listAll()) {
+            if (!entity.enabled || !"ARRIVE_BY".equals(entity.targetType)) {
+                continue;
+            }
+            List<OfflineDecisionOrchestrator.PlanRow> active =
+                    new java.util.ArrayList<>(wiring.store.findActivePlansByAlarmId(entity.id));
+            BaselineFallback fallback = baselineFallbackFor(active, System.currentTimeMillis());
+            ScheduledAlarm existing = fallback == null ? null
+                    : store.scheduledAlarmDao().findByPlanId(fallback.planId());
+            if (fallback == null || (existing != null && existing.wakeAtMillis == fallback.wakeAtMillis())) {
+                continue;
+            }
+            if (existing != null) {
+                AlarmScheduler.cancel(context, existing);
+                store.scheduledAlarmDao().delete(existing);
+            }
+            ScheduledAlarm scheduled = new ScheduledAlarm(fallback.planId(), entity.id,
+                    entity.name == null ? "计划唤醒" : entity.name,
+                    fallback.wakeAtMillis(), fallback.targetAtMillis(), ScheduledAlarm.KIND_PLAN, false);
+            store.scheduledAlarmDao().upsert(scheduled);
+            AlarmScheduler.schedule(context, scheduled);
+        }
+    }
+
+    /** 基线兜底决策（纯函数，可测）：取该闹钟最新 PROPOSED 的基线时刻；有已布防计划则不兜底。 */
+    static BaselineFallback baselineFallbackFor(List<OfflineDecisionOrchestrator.PlanRow> activePlans,
+                                                 long nowMillis) {
+        OfflineDecisionOrchestrator.PlanRow latest = activePlans.stream()
+                .filter(p -> "PROPOSED".equals(p.status()))
+                .max(Comparator.comparing(OfflineDecisionOrchestrator.PlanRow::createdAt))
+                .orElse(null);
+        if (latest == null) {
+            return null;
+        }
+        // 已有"未来"的 DISPATCHING/ARMED：布防链路接管，再兜底会双响；
+        // 过期的是前一日死计划（从未执行未被作废），不能压制兜底
+        boolean armedExists = activePlans.stream()
+                .anyMatch(p -> ("DISPATCHING".equals(p.status()) || "ARMED".equals(p.status()))
+                        && p.recommendedAt().toEpochMilli() > nowMillis);
+        if (armedExists || latest.baselineAt().toEpochMilli() <= nowMillis) {
+            return null;
+        }
+        return new BaselineFallback(latest.planId(),
+                latest.baselineAt().toEpochMilli(), latest.targetAt().toEpochMilli());
+    }
+
+    /** 基线兜底决策结果：兜底行写 scheduled_alarms 的三要素。 */
+    record BaselineFallback(String planId, long wakeAtMillis, long targetAtMillis) {
     }
 
     /** DISPATCHING 计划兜底补布防（幂等：已布防且时刻一致则跳过）。 */

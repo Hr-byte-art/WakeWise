@@ -147,6 +147,8 @@ WorkManager 周期评估 → WakePlan(PROPOSED/DISPATCHING)，落 Room decision_
   → 关闭后可"出门打卡"（USER_LEFT_HOME）→ 触发准备时长比率校准（PREP_SHRINK_V1）
 ```
 
+ARRIVE_BY 计划停在 PROPOSED（无人确认）时，`PlanSyncWorker` 会兜底按**基线时刻**布防——确认前闹钟不会缺席，用户点确认后替换为推荐时刻（2026-12-03 修复：此前两头落空导致真机闹钟不响）。
+
 - 新计划未 ACK 前，旧计划永不下线；同闹钟 ACK 成功后旧计划才标记 SUPERSEDED。
 - 全程本地：无网络也能完成评估、布防、响铃、打卡与校准（天气/ETA/LLM 只是增强）。
 - 天气/外部 API 失败：置信度降级、继续用基准计划，不阻塞响铃。

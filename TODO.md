@@ -71,6 +71,7 @@
 
 ## 三、已完成
 
+- [x] **闹钟不响修复：ARRIVE_BY 计划停在 PROPOSED 时的基线兜底**（2026-12-03）：真机取证（一加 NE2210）——AlarmManager 零 FIRE 布防、Room 里唯一活跃的 ARRIVE_BY 计划是 PROPOSED（automationLevel=1，无人在首页确认），另有前一日的陈旧 DISPATCHING 从未执行也未被作废。两个布防入口（`NightlyPlanWorker.armPlan`/`PlanSyncWorker.rearmPendingPlans`）都只处理 DISPATCHING，`scheduleFixedAlarms` 只兜底 WAKE_AT——ARRIVE_BY 的 PROPOSED 两头落空，永不响。修复：`PlanSyncWorker.scheduleBaselineFallback` 按"AI 可以失败，闹钟不能"为该闹钟最新 PROPOSED 的**基线时刻**布防（真实 planId，响铃/关闭事件正常回写该计划，贪睡可查找），确认后由 `rearmPendingPlans` 用推荐时间替换；决策抽纯函数 `baselineFallbackFor`（有未来 DISPATCHING/ARMED 则不兜底避免双响，过期死计划不压制，基线已过不布防）。6 个新用例 + 全量 153/153 绿；真机复验：`scheduled_alarms` 新增「上班」12-04 08:21 兜底行、AlarmManager 见 `RTC_WAKEUP action=com.wjh.wakewise.action.FIRE → AlarmReceiver` 精确布防
 - [x] **路线图 P0 三项：演示闭环补齐**（2026-10-28，后端 `938fef7` + Android `5989758` + 文档 `05678ad`）
   - **P0-1** `POST /alarms/{id}/preview` 补 `DecisionService.previewForUser`（此前 Controller 调的方法根本不存在，接口必 500）：ARRIVE_BY 走 `compute()` 全链路；WAKE_AT 返回 `baseline == recommended`、`delta=0`、`KEEP_BASELINE`，不写库不发通知，事务标 `readOnly`。
   - **P0-2** `WAKE_AT` 也能产出 `decision_history`：`evaluateAndPropose` 去掉"非 ARRIVE_BY 直接 return null"，改走新增 private `evaluateWakeAt`（status=DISPATCHING、delta=0、KEEP_BASELINE、confidence 由天气质量推导、解释引用天气与通勤摘要），同时刷 `alarm.next_trigger_at`。`NightlyPlanJob` 随之去掉 ARRIVE_BY 双轨与 `AlarmService` 依赖（字段 4 → 3），夜间任务对两类闹钟语义统一。
