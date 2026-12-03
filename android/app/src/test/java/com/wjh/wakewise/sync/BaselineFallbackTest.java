@@ -21,9 +21,15 @@ public class BaselineFallbackTest {
     private static final Instant TARGET = Instant.parse("2026-12-04T01:15:00Z");
 
     private OfflineDecisionOrchestrator.PlanRow plan(String status, Instant baselineAt, Instant createdAt) {
+        return plan(status, baselineAt, createdAt, TARGET);
+    }
+
+    /** targetAt 可覆盖：陈旧清理的判定对象是目标时刻，与兜底测试的默认未来目标不同。 */
+    private OfflineDecisionOrchestrator.PlanRow plan(String status, Instant baselineAt,
+                                                     Instant createdAt, Instant targetAt) {
         return new OfflineDecisionOrchestrator.PlanRow(
                 "id-" + status + "-" + createdAt, "plan-" + status + "-" + createdAt, "alarm-1",
-                baselineAt, baselineAt.plusSeconds(900), TARGET,
+                baselineAt, baselineAt.plusSeconds(900), targetAt,
                 null, status, -15, 0.55, 0.3, 0.4, 0.55,
                 "[]", "WEATHER_RISK", "说明", "v1", "MANUAL", createdAt);
     }
@@ -92,5 +98,35 @@ public class BaselineFallbackTest {
     @Test
     public void noActivePlansYieldsNothing() {
         assertThat(PlanSyncWorker.baselineFallbackFor(List.of(), NOW.toEpochMilli())).isNull();
+    }
+
+    // ------------------------------------------------------------------ 陈旧计划清理
+
+    @Test
+    public void staleActivePlansAreCollectedForSupersede() {
+        // 真机事故形态：前一日的 DISPATCHING 从未执行（设备关机/未布防/没响），
+        // 目标已过——留着会压制兜底、污染 pending()（甚至被补布防成"立即触发"）
+        OfflineDecisionOrchestrator.PlanRow staleDispatching = plan("DISPATCHING",
+                NOW.minusSeconds(86400), NOW.minusSeconds(86400), NOW.minusSeconds(86400));
+        OfflineDecisionOrchestrator.PlanRow staleProposed = plan("PROPOSED",
+                NOW.minusSeconds(3600), NOW.minusSeconds(7200), NOW.minusSeconds(3600));
+        assertThat(PlanSyncWorker.stalePlanIds(
+                List.of(staleDispatching, staleProposed), NOW.toEpochMilli()))
+                .containsExactlyInAnyOrder(staleDispatching.planId(), staleProposed.planId());
+    }
+
+    @Test
+    public void futurePlansAreKept() {
+        OfflineDecisionOrchestrator.PlanRow future = plan("PROPOSED", BASELINE, NOW.minusSeconds(600));
+        OfflineDecisionOrchestrator.PlanRow dispatching = plan("DISPATCHING", BASELINE, NOW.minusSeconds(60));
+        assertThat(PlanSyncWorker.stalePlanIds(
+                List.of(future, dispatching), NOW.toEpochMilli())).isEmpty();
+    }
+
+    @Test
+    public void justNowTargetIsKept() {
+        // 边界：目标时刻恰好等于 now 保留（毫秒级误差不该把刚到期的计划判死）
+        OfflineDecisionOrchestrator.PlanRow edge = plan("PROPOSED", TARGET, NOW.minusSeconds(600));
+        assertThat(PlanSyncWorker.stalePlanIds(List.of(edge), NOW.toEpochMilli())).isEmpty();
     }
 }

@@ -57,12 +57,34 @@ public class PlanSyncWorker extends Worker {
     public Result doWork() {
         Context context = getApplicationContext();
         try {
+            // 先清理死计划：陈旧 DISPATCHING 会被 rearmPendingPlans 当待布防处理
+            //（过去时刻 → setExact 立即触发），必须在布防之前作废
+            expireStalePlans(context);
             scheduleFixedAlarms(context);
             rearmPendingPlans(context);
             scheduleBaselineFallback(context);
             return Result.success();
         } catch (Exception e) {
             return Result.retry();
+        }
+    }
+
+    /** 目标时刻已过的活跃计划 → SUPERSEDED，并移除其缓存布防行。 */
+    private void expireStalePlans(Context context) {
+        Wiring wiring = Wiring.get(context);
+        LocalAlarmStore store = LocalAlarmStore.get(context);
+        long now = System.currentTimeMillis();
+        for (AlarmEntity entity : store.alarmDao().listAll()) {
+            List<OfflineDecisionOrchestrator.PlanRow> active =
+                    wiring.store.findActivePlansByAlarmId(entity.id);
+            for (String planId : stalePlanIds(active, now)) {
+                wiring.store.updatePlanStatus(planId, "SUPERSEDED", Instant.ofEpochMilli(now));
+                ScheduledAlarm cached = store.scheduledAlarmDao().findByPlanId(planId);
+                if (cached != null) {
+                    AlarmScheduler.cancel(context, cached);
+                    store.scheduledAlarmDao().delete(cached);
+                }
+            }
         }
     }
 
@@ -78,6 +100,9 @@ public class PlanSyncWorker extends Worker {
             String syntheticId = "baseline-" + alarm.getId();
             ScheduledAlarm existing = store.scheduledAlarmDao().findByPlanId(syntheticId);
             if (existing != null && existing.wakeAtMillis == next) {
+                // 缓存命中不等于系统侧仍在布防（升级/force-stop 会清空 AlarmManager）：
+                // 重排一次自愈。setExact 对同一 PendingIntent 是替换语义，重复调用无害
+                AlarmScheduler.schedule(context, existing);
                 continue;
             }
             if (existing != null) {
@@ -110,7 +135,12 @@ public class PlanSyncWorker extends Worker {
             BaselineFallback fallback = baselineFallbackFor(active, System.currentTimeMillis());
             ScheduledAlarm existing = fallback == null ? null
                     : store.scheduledAlarmDao().findByPlanId(fallback.planId());
-            if (fallback == null || (existing != null && existing.wakeAtMillis == fallback.wakeAtMillis())) {
+            if (fallback == null) {
+                continue;
+            }
+            if (existing != null && existing.wakeAtMillis == fallback.wakeAtMillis()) {
+                // 同 scheduleFixedAlarms：缓存命中仍重排一次，自愈系统侧布防丢失
+                AlarmScheduler.schedule(context, existing);
                 continue;
             }
             if (existing != null) {
@@ -151,7 +181,22 @@ public class PlanSyncWorker extends Worker {
     record BaselineFallback(String planId, long wakeAtMillis, long targetAtMillis) {
     }
 
-    /** DISPATCHING 计划兜底补布防（幂等：已布防且时刻一致则跳过）。 */
+    /**
+     * 陈旧活跃计划清理（纯函数，可测）：目标时刻已过的 PROPOSED/DISPATCHING/ARMED
+     * 判为死计划（设备关机/未布防/没响，从未执行也未被作废）。调用方改 SUPERSEDED
+     * （后端词汇表复用，消费方天然兼容）。留着的三宗罪：压制基线兜底、
+     * 污染 pending()（rearmPendingPlans 把过去时刻塞给 setExact → 立即触发）、
+     * 首页卡片显示过期计划。
+     */
+    static java.util.List<String> stalePlanIds(List<OfflineDecisionOrchestrator.PlanRow> activePlans,
+                                               long nowMillis) {
+        return activePlans.stream()
+                .filter(p -> p.targetAt().toEpochMilli() < nowMillis)
+                .map(OfflineDecisionOrchestrator.PlanRow::planId)
+                .toList();
+    }
+
+    /** DISPATCHING 计划兜底补布防（幂等：时刻一致也重排一次自愈，理由同 scheduleFixedAlarms）。 */
     private void rearmPendingPlans(Context context) {
         Wiring wiring = Wiring.get(context);
         LocalAlarmStore store = LocalAlarmStore.get(context);
@@ -159,6 +204,7 @@ public class PlanSyncWorker extends Worker {
             long wakeAt = row.recommendedAt().toEpochMilli();
             ScheduledAlarm existing = store.scheduledAlarmDao().findByPlanId(row.planId());
             if (existing != null && existing.wakeAtMillis == wakeAt) {
+                AlarmScheduler.schedule(context, existing);
                 continue;
             }
             if (existing != null) {
