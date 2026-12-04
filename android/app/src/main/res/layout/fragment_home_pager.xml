@@ -1,24 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  首页容器：负一屏浮动覆盖。
-  底层 = 首页（全宽，原样不动）；顶层 = 负一屏覆盖层（右对齐约 70% 宽，
-  浮在首页上）。负一屏平时平移到屏幕右侧外，右滑跟手拉入，
-  左侧 30% 始终露出首页。
--->
-<com.wjh.wakewise.ui.MeOverlayDragLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/drag_root"
+<androidx.viewpager2.widget.ViewPager2 xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pager_home"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
-
-    <FrameLayout
-        android:id="@+id/home_container"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent" />
-
-    <FrameLayout
-        android:id="@+id/me_overlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@android:color/transparent"
-        android:elevation="8dp" />
-</com.wjh.wakewise.ui.MeOverlayDragLayout>
+    android:layout_height="match_parent" />
