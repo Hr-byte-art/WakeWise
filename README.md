@@ -149,6 +149,8 @@ WorkManager 周期评估 → WakePlan(PROPOSED/DISPATCHING)，落 Room decision_
 
 ARRIVE_BY 计划停在 PROPOSED（无人确认）时，`PlanSyncWorker` 会兜底按**基线时刻**布防——确认前闹钟不会缺席，用户点确认后替换为推荐时刻（2026-12-03 修复：此前两头落空导致真机闹钟不响）。
 
+闹钟布防用 `AlarmManager.setAlarmClock()`（用户可见闹钟语义，状态栏出图标）：真机实测 `setExactAndAllowWhileIdle` 在 ColorOS 被降级为 1 小时窗口并推迟到设备活跃才投递（布防 08:21 → 亮屏后 08:57 才响），`setAlarmClock` 零窗口不受影响（2026-12-04 修复）。
+
 - 新计划未 ACK 前，旧计划永不下线；同闹钟 ACK 成功后旧计划才标记 SUPERSEDED。
 - 全程本地：无网络也能完成评估、布防、响铃、打卡与校准（天气/ETA/LLM 只是增强）。
 - 天气/外部 API 失败：置信度降级、继续用基准计划，不阻塞响铃。

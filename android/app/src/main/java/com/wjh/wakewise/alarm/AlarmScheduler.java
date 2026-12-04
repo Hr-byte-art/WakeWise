@@ -4,14 +4,13 @@ import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
-import android.os.Build;
 
 import com.wjh.wakewise.data.LocalAlarmStore;
 import com.wjh.wakewise.data.ScheduledAlarm;
 
 import java.util.List;
 
-/** 精确闹钟调度：setExactAndAllowWhileIdle，无精确权限时降级为 10 分钟窗口。 */
+/** 精确闹钟调度：setAlarmClock（用户可见闹钟语义，OEM 省电策略放行，无需精确闹钟权限）。 */
 public final class AlarmScheduler {
 
     private AlarmScheduler() {
@@ -23,13 +22,13 @@ public final class AlarmScheduler {
             return;
         }
         PendingIntent pi = firePendingIntent(context, alarm);
-        boolean canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
-        alarm.exact = canExact;
-        if (canExact) {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.wakeAtMillis, pi);
-        } else {
-            am.setWindow(AlarmManager.RTC_WAKEUP, alarm.wakeAtMillis, 10 * 60_000L, pi);
-        }
+        // setAlarmClock：用户可见的"系统闹钟"语义（状态栏出图标，OEM 省电策略放行）。
+        // 真机教训：setExactAndAllowWhileIdle 在 ColorOS 上被降级为 1 小时窗口的
+        // 非精确闹钟并推迟到设备活跃才投递（布防 08:21 → 用户亮屏 08:57:39 后才响），
+        // 唤醒类应用在 OEM ROM 上只有这条 API 可靠
+        AlarmManager.AlarmClockInfo info = new AlarmManager.AlarmClockInfo(alarm.wakeAtMillis, pi);
+        am.setAlarmClock(info, pi);
+        alarm.exact = true;
     }
 
     public static void cancel(Context context, ScheduledAlarm alarm) {
