@@ -11,19 +11,17 @@ import androidx.fragment.app.Fragment;
 import androidx.viewpager2.adapter.FragmentStateAdapter;
 import androidx.viewpager2.widget.ViewPager2;
 
+import com.wjh.wakewise.R;
 import com.wjh.wakewise.databinding.FragmentHomePagerBinding;
+import com.wjh.wakewise.domain.Wiring;
 
 /**
- * 首页容器：双页横滑——左页为"我的"（负一屏），右页为首页（默认展示）。
- * 负一屏不占满屏：容器留 30% startPadding（clipToPadding=false），
- * 首页页通过 PageTransformer 平移补齐——停在首页时左侧露出负一屏 30%，
- * 完整右滑进入。闹钟/统计 Tab 与编辑/设置页仍走 MainActivity 的 replace()
- * 覆盖整个容器，横滑语义只存在于首页 Tab 内。
+ * 首页容器：左 30% 负一屏 peek 面板（常驻精简视图：徽章/名字/城市，点击进入完整页）
+ * + 右 70% ViewPager2 横滑区（页 0 = 完整"我的"负一屏，页 1 = 首页，默认展示）。
+ * 布局级实现，不做 padding/transformer 把戏——两页在 70% 容器内正常翻页，
+ * 互不交叠。闹钟/统计 Tab 与编辑/设置页仍走 MainActivity 的 replace()。
  */
 public class HomePagerFragment extends Fragment {
-
-    /** 负一屏在首页停留时可见的宽度占比（容器 startPadding）。 */
-    private static final float PEEK_RATIO = 0.30f;
 
     private FragmentHomePagerBinding binding;
 
@@ -35,21 +33,26 @@ public class HomePagerFragment extends Fragment {
         binding.pagerHome.setAdapter(new PagerAdapter(this));
         // 默认停在首页（position 1）；从首页右滑进入负一屏，负一屏左滑返回
         binding.pagerHome.setCurrentItem(1, false);
+        binding.peekPanel.setOnClickListener(v -> binding.pagerHome.setCurrentItem(0, true));
         return binding.getRoot();
     }
 
     @Override
-    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
-        super.onViewCreated(view, savedInstanceState);
-        ViewPager2 pager = binding.pagerHome;
-        // 停在首页时左侧露出 30% 负一屏：padding 撑出可见区，页面平移填满剩余 70%
-        int peek = Math.round(view.getResources().getDisplayMetrics().widthPixels * PEEK_RATIO);
-        pager.setClipToPadding(false);
-        pager.setPadding(peek, 0, 0, 0);
-        pager.setOffscreenPageLimit(1);
-        // position = 页面相对当前页的偏移（0 = 恰好停在该页）。
-        // 首页（position 0 时）平移出 peek 区填满 70%；滑动过程中线性跟随
-        pager.setPageTransformer((page, position) -> page.setTranslationX(-position * peek));
+    public void onResume() {
+        super.onResume();
+        fillPeek();
+    }
+
+    /** 填充 peek 面板（本地画像的精简镜像；返回时刷新保持一致）。 */
+    private void fillPeek() {
+        com.wjh.wakewise.core.model.UserProfile profile =
+                Wiring.get(requireContext()).loadProfile(requireContext());
+        String name = profile.getDisplayName() == null ? "知晨用户" : profile.getDisplayName();
+        String badge = profile.getDisplayName() == null || profile.getDisplayName().isBlank()
+                ? "晨" : profile.getDisplayName().trim().substring(0, 1);
+        binding.peekBadge.setText(badge);
+        binding.peekName.setText(name);
+        binding.peekCity.setText(profile.getCity() == null ? "" : profile.getCity());
     }
 
     /** 回到首页页（重复点击底部导航"首页"时使用，避免停留在负一屏）。 */
