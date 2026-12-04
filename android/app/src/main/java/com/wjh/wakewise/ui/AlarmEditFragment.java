@@ -513,7 +513,8 @@ public class AlarmEditFragment extends Fragment {
             sb.append("\n\n").append(plan.explanation());
         }
         new AlertDialog.Builder(requireContext())
-                .setTitle(R.string.preview_title)
+                // 标题日期跟计划走：周五预览算出下周一时，"明早预览"会误导（与首页同坑）
+                .setTitle(previewTitle(plan.recommendedWakeAt()))
                 .setMessage(sb.toString())
                 .setPositiveButton(R.string.preview_close, null)
                 .setOnDismissListener(d -> {
@@ -530,6 +531,20 @@ public class AlarmEditFragment extends Fragment {
         }
         return DateTimeFormatter.ofPattern("HH:mm")
                 .withZone(ZoneId.systemDefault()).format(instant);
+    }
+
+    /** 预览标题：明天"明早计划预览"，隔多天"周X早上预览"。 */
+    private String previewTitle(Instant wakeAt) {
+        if (wakeAt == null) {
+            return getString(R.string.preview_title);
+        }
+        java.time.LocalDate wakeDate = java.time.LocalDate.ofInstant(wakeAt, ZoneId.systemDefault());
+        long days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), wakeDate);
+        if (days <= 1) {
+            return getString(R.string.preview_title);
+        }
+        String[] week = getResources().getStringArray(R.array.week_days);
+        return getString(R.string.preview_title_weekday, week[wakeDate.getDayOfWeek().getValue() - 1]);
     }
 
     private String collectRecurrence() {

@@ -26,6 +26,8 @@
 
     <!-- 首页 -->
     <string name="home_no_plan">明早暂无晨间计划，去创建一个目标吧</string>
+    <string name="home_wake_label_tomorrow">明早</string>
+    <string name="home_wake_label_weekday">周%1$s早上</string>
     <string name="home_for_event">为「%1$s」 %2$s</string>
     <string name="home_leave_by">建议 %1$s 出门</string>
     <string name="home_delta_early">比原计划提前 %1$d 分钟</string>
@@ -69,6 +71,7 @@
 
     <!-- 预览对话框 -->
     <string name="preview_title">明早计划预览</string>
+    <string name="preview_title_weekday">周%1$s早上计划预览</string>
     <string name="preview_baseline">按基线：%1$s 起床</string>
     <string name="preview_recommended">建议时间：%1$s</string>
     <string name="preview_delta_early">提前 %1$d 分钟</string>

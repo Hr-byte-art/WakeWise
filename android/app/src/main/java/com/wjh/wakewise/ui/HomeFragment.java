@@ -129,6 +129,9 @@ public class HomeFragment extends Fragment {
             binding.txtLeaveBy.setVisibility(View.GONE);
             binding.cardPlan.setVisibility(View.GONE);
         } else {
+            // 日期前缀跟计划走：明天才是"明早"，跨周末/隔几天要写实际星期（如"周一早上"），
+            // 否则周五评估出下周一的计划时文案误导
+            binding.txtWakeLabel.setText(wakeLabel(plan.wakeAt));
             binding.txtWakeTime.setText(hhmm(plan.wakeAt));
             if (context.firstEvent != null) {
                 String line = getString(R.string.home_for_event,
@@ -339,6 +342,28 @@ public class HomeFragment extends Fragment {
             return HHMM.format(Instant.parse(iso));
         } catch (Exception e) {
             return iso;
+        }
+    }
+
+    /** 唤醒时刻的日期前缀：明天（含今天）"明早"，后天及以上"周X早上"。 */
+    private String wakeLabel(String wakeAtIso) {
+        String tomorrow = getString(R.string.home_wake_label_tomorrow);
+        if (wakeAtIso == null || wakeAtIso.isEmpty()) {
+            return tomorrow;
+        }
+        try {
+            java.time.LocalDate wakeDate = java.time.LocalDate.ofInstant(
+                    Instant.parse(wakeAtIso), ZoneId.systemDefault());
+            long days = java.time.temporal.ChronoUnit.DAYS.between(
+                    java.time.LocalDate.now(), wakeDate);
+            if (days <= 1) {
+                return tomorrow;
+            }
+            String[] week = getResources().getStringArray(R.array.week_days);
+            return getString(R.string.home_wake_label_weekday,
+                    week[wakeDate.getDayOfWeek().getValue() - 1]);
+        } catch (Exception e) {
+            return tomorrow;
         }
     }
 
