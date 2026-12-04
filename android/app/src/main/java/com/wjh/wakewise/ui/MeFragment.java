@@ -124,6 +124,10 @@ public class MeFragment extends Fragment {
             return;
         }
         binding.txtDisplayName.setText(profile.getDisplayName() == null ? "知晨用户" : profile.getDisplayName());
+        // 圆徽取显示名首字符（中英文皆宜）；空白兜底"晨"
+        String badge = profile.getDisplayName() == null || profile.getDisplayName().isBlank()
+                ? "晨" : profile.getDisplayName().trim().substring(0, 1);
+        binding.txtAvatarBadge.setText(badge);
         binding.txtEmail.setText("本地模式 · 无需账号");
         binding.txtCity.setText(profile.getCity() == null ? "未设置" : profile.getCity());
         binding.txtRiskPreference.setText(riskLabel(profile.getRiskPreference()));

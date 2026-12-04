@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 身份卡：品牌蓝 6% 浅底（画像区功能色块，非装饰） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#F0F3FD" />
+    <corners android:radius="14dp" />
+</shape>

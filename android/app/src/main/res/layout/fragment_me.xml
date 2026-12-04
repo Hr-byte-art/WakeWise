@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   负一屏（我的）：与首页统一的卡片式分组列表。
-  结构 = 大标题 + 身份卡 + 三组设置卡（资料/位置与服务/维护），
-  每组内是「图标 + 主文本 + 副文本 + 箭头」的分行条目，代替旧的描边按钮堆叠。
+  视觉与首页同 token：#F4F6FB 底、16dp 圆角卡片、轻投影（1dp）、单一品牌蓝 #3B5BDB。
+  结构 = 大标题 + 身份卡（圆徽 + 名字 + 三列画像数据）+ 两组设置卡 + 页脚。
+  行图标为品牌蓝矢量（Material 风格），不再用 emoji。
 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/surface_light"
+    android:background="@color/background_light"
     android:fillViewport="true">
 
     <LinearLayout
@@ -28,115 +29,148 @@
             android:textStyle="bold"
             android:textColor="@color/text_primary" />
 
-        <!-- ① 身份与画像 -->
+        <!-- ① 身份与画像：圆徽 + 名字，画像三列（值上标签下）代替标签值三行堆叠 -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            app:cardCornerRadius="20dp"
-            app:cardElevation="0dp"
-            app:strokeWidth="1dp"
-            app:strokeColor="#EDEFF5">
+            app:cardCornerRadius="16dp"
+            app:cardElevation="1dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="20dp">
+                android:padding="18dp">
 
-                <TextView
-                    android:id="@+id/txt_display_name"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textSize="22sp"
-                    android:textStyle="bold"
-                    android:textColor="@color/text_primary" />
-
-                <TextView
-                    android:id="@+id/txt_email"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:textSize="13sp"
-                    android:textColor="@color/text_primary"
-                    android:alpha="0.55" />
-
-                <View
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="1dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/txt_avatar_badge"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="@drawable/bg_avatar_solid"
+                        android:gravity="center"
+                        android:textColor="#FFFFFF"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="14dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/txt_display_name"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textSize="20sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/text_primary" />
+
+                        <TextView
+                            android:id="@+id/txt_email"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:textSize="13sp"
+                            android:textColor="@color/text_primary"
+                            android:alpha="0.55" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- 画像三列：值大标签小，一眼扫完；与首页时间大数字的层级语言一致 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:background="#EDEFF5" />
+                    android:background="@drawable/bg_avatar_badge"
+                    android:orientation="horizontal"
+                    android:padding="14dp">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:orientation="horizontal">
-
-                    <TextView
+                    <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="@string/me_label_city"
-                        android:textSize="14sp"
-                        android:textColor="@color/text_primary"
-                        android:alpha="0.6" />
+                        android:orientation="vertical">
 
-                    <TextView
-                        android:id="@+id/txt_city"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/text_primary" />
-                </LinearLayout>
+                        <TextView
+                            android:id="@+id/txt_city"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/text_primary"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="3dp"
+                            android:text="@string/me_label_city"
+                            android:textSize="11sp"
+                            android:textColor="@color/text_primary"
+                            android:alpha="0.55" />
+                    </LinearLayout>
 
-                    <TextView
+                    <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="@string/me_label_risk"
-                        android:textSize="14sp"
-                        android:textColor="@color/text_primary"
-                        android:alpha="0.6" />
+                        android:orientation="vertical">
 
-                    <TextView
-                        android:id="@+id/txt_risk_preference"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/text_primary" />
-                </LinearLayout>
+                        <TextView
+                            android:id="@+id/txt_risk_preference"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/text_primary"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="3dp"
+                            android:text="@string/me_label_risk"
+                            android:textSize="11sp"
+                            android:textColor="@color/text_primary"
+                            android:alpha="0.55" />
+                    </LinearLayout>
 
-                    <TextView
+                    <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="@string/me_label_automation"
-                        android:textSize="14sp"
-                        android:textColor="@color/text_primary"
-                        android:alpha="0.6" />
+                        android:orientation="vertical">
 
-                    <TextView
-                        android:id="@+id/txt_automation"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/text_primary" />
+                        <TextView
+                            android:id="@+id/txt_automation"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/text_primary"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="3dp"
+                            android:text="@string/me_label_automation"
+                            android:textSize="11sp"
+                            android:textColor="@color/text_primary"
+                            android:alpha="0.55" />
+                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -146,20 +180,19 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="22dp"
             android:layout_marginBottom="8dp"
             android:text="@string/me_section_location"
             android:textSize="13sp"
+            android:textStyle="bold"
             android:textColor="@color/text_primary"
-            android:alpha="0.55" />
+            android:alpha="0.5" />
 
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:cardCornerRadius="20dp"
-            app:cardElevation="0dp"
-            app:strokeWidth="1dp"
-            app:strokeColor="#EDEFF5">
+            app:cardCornerRadius="16dp"
+            app:cardElevation="1dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -175,23 +208,23 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
-                    android:minHeight="64dp"
+                    android:minHeight="60dp"
                     android:orientation="horizontal"
-                    android:paddingStart="20dp"
+                    android:paddingStart="18dp"
                     android:paddingTop="12dp"
                     android:paddingEnd="16dp"
                     android:paddingBottom="12dp">
 
-                    <TextView
+                    <ImageView
                         android:layout_width="24dp"
-                        android:layout_height="wrap_content"
-                        android:text="🏙"
-                        android:textSize="17sp" />
+                        android:layout_height="24dp"
+                        android:src="@drawable/ic_me_city"
+                        android:contentDescription="@null" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
+                        android:layout_marginStart="14dp"
                         android:layout_weight="1"
                         android:orientation="vertical">
 
@@ -236,23 +269,23 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
-                    android:minHeight="64dp"
+                    android:minHeight="60dp"
                     android:orientation="horizontal"
-                    android:paddingStart="20dp"
+                    android:paddingStart="18dp"
                     android:paddingTop="12dp"
                     android:paddingEnd="16dp"
                     android:paddingBottom="12dp">
 
-                    <TextView
+                    <ImageView
                         android:layout_width="24dp"
-                        android:layout_height="wrap_content"
-                        android:text="🏠"
-                        android:textSize="17sp" />
+                        android:layout_height="24dp"
+                        android:src="@drawable/ic_me_home"
+                        android:contentDescription="@null" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
+                        android:layout_marginStart="14dp"
                         android:layout_weight="1"
                         android:orientation="vertical">
 
@@ -291,20 +324,19 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="22dp"
             android:layout_marginBottom="8dp"
             android:text="@string/me_section_more"
             android:textSize="13sp"
+            android:textStyle="bold"
             android:textColor="@color/text_primary"
-            android:alpha="0.55" />
+            android:alpha="0.5" />
 
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:cardCornerRadius="20dp"
-            app:cardElevation="0dp"
-            app:strokeWidth="1dp"
-            app:strokeColor="#EDEFF5">
+            app:cardCornerRadius="16dp"
+            app:cardElevation="1dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -319,23 +351,23 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
-                    android:minHeight="64dp"
+                    android:minHeight="60dp"
                     android:orientation="horizontal"
-                    android:paddingStart="20dp"
+                    android:paddingStart="18dp"
                     android:paddingTop="12dp"
                     android:paddingEnd="16dp"
                     android:paddingBottom="12dp">
 
-                    <TextView
+                    <ImageView
                         android:layout_width="24dp"
-                        android:layout_height="wrap_content"
-                        android:text="🔑"
-                        android:textSize="17sp" />
+                        android:layout_height="24dp"
+                        android:src="@drawable/ic_me_key"
+                        android:contentDescription="@null" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
+                        android:layout_marginStart="14dp"
                         android:layout_weight="1"
                         android:orientation="vertical">
 
@@ -380,23 +412,23 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
-                    android:minHeight="64dp"
+                    android:minHeight="60dp"
                     android:orientation="horizontal"
-                    android:paddingStart="20dp"
+                    android:paddingStart="18dp"
                     android:paddingTop="12dp"
                     android:paddingEnd="16dp"
                     android:paddingBottom="12dp">
 
-                    <TextView
+                    <ImageView
                         android:layout_width="24dp"
-                        android:layout_height="wrap_content"
-                        android:text="🔄"
-                        android:textSize="17sp" />
+                        android:layout_height="24dp"
+                        android:src="@drawable/ic_me_recompute"
+                        android:contentDescription="@null" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
+                        android:layout_marginStart="14dp"
                         android:layout_weight="1"
                         android:orientation="vertical">
 
