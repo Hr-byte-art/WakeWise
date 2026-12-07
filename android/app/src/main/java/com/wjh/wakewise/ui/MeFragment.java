@@ -79,9 +79,16 @@ public class MeFragment extends Fragment {
      * 后台运行权限（电池优化白名单）状态回显：精确闹钟权限 Manifest 已声明
      * USE_EXACT_ALARM（恒 available），真机事故的真正原因是 ColorOS 深睡时
      * 把第三方闹钟扣到亮屏才投递（布防 08:23 → 亮屏 08:46 后 12 秒才响，两次复现）。
+     * 另按 AOSP 惯例核对 canScheduleExactAlarms()：Android 14+ 用户可在设置里
+     * 撤销精确闹钟权限（USE_EXACT_ALARM 理论恒 granted，此处兜底提示）。
      */
     private void renderExactAlarmState() {
         if (binding == null) {
+            return;
+        }
+        boolean exactRevoked = android.os.Build.VERSION.SDK_INT >= 31 && !canScheduleExact();
+        if (exactRevoked) {
+            binding.txtExactAlarmValue.setText(R.string.me_row_exact_alarm_sub_exact_off);
             return;
         }
         boolean ignored = ((android.os.PowerManager) requireContext()
@@ -92,8 +99,25 @@ public class MeFragment extends Fragment {
                 : R.string.me_row_exact_alarm_sub_off);
     }
 
+    private boolean canScheduleExact() {
+        android.app.AlarmManager am = (android.app.AlarmManager) requireContext()
+                .getSystemService(android.content.Context.ALARM_SERVICE);
+        return am == null || am.canScheduleExactAlarms();
+    }
+
     /** 申请电池优化白名单（系统弹窗；厂商 ROM 可能只跳应用详情页手动设置）。 */
     private void openExactAlarmSettings() {
+        if (android.os.Build.VERSION.SDK_INT >= 31 && !canScheduleExact()) {
+            // 精确闹钟权限被系统/用户关了：优先跳精确闹钟设置页
+            try {
+                startActivity(new android.content.Intent(
+                        android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        android.net.Uri.parse("package:" + requireContext().getPackageName())));
+            } catch (Exception ignored) {
+                // 入口不可达时静默
+            }
+            return;
+        }
         android.os.PowerManager pm = (android.os.PowerManager) requireContext()
                 .getSystemService(android.content.Context.POWER_SERVICE);
         if (pm.isIgnoringBatteryOptimizations(requireContext().getPackageName())) {

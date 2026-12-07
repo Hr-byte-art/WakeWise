@@ -20,6 +20,9 @@ public class WakeHistory {
 
     private Instant dismissedAt;
 
+    /** 唤醒确认时刻（ALARM_ACKED：通过起床挑战=真醒了，重报保首次）。 */
+    private Instant ackedAt;
+
     /** 出门时刻（USER_LEFT_HOME 事件写入，行为学习一期只积累不消费）。 */
     private Instant leftHomeAt;
 
@@ -44,6 +47,15 @@ public class WakeHistory {
                 }
             }
             case "ALARM_SNOOZED" -> snoozeCount++;
+            case "ALARM_ACKED" -> {
+                // 唤醒确认（通过挑战=真醒了）保首次：语义是"第一次清醒"
+                if (ackedAt == null) {
+                    ackedAt = occurredAt;
+                }
+                if (triggeredAt == null) {
+                    triggeredAt = occurredAt; // 漏报 FIRED 时兜底
+                }
+            }
             case "ALARM_DISMISSED" -> {
                 if (triggeredAt == null) {
                     triggeredAt = occurredAt;
@@ -73,6 +85,8 @@ public class WakeHistory {
     public void setTriggeredAt(Instant triggeredAt) { this.triggeredAt = triggeredAt; }
     public Instant getDismissedAt() { return dismissedAt; }
     public void setDismissedAt(Instant dismissedAt) { this.dismissedAt = dismissedAt; }
+    public Instant getAckedAt() { return ackedAt; }
+    public void setAckedAt(Instant ackedAt) { this.ackedAt = ackedAt; }
     public Instant getLeftHomeAt() { return leftHomeAt; }
     public void setLeftHomeAt(Instant leftHomeAt) { this.leftHomeAt = leftHomeAt; }
     public int getSnoozeCount() { return snoozeCount; }

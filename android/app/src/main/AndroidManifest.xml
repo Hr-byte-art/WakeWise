@@ -63,6 +63,9 @@
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
                 <!-- 升级后系统清空 AlarmManager，必须重排（Room 缓存仍以为已布防） -->
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <!-- 时区切换/系统时间被改后闹钟时刻语义漂移：走重排自愈（对照 AOSP DeskClock） -->
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
             </intent-filter>
         </receiver>
 

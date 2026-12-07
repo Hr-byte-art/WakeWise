@@ -30,6 +30,8 @@ public class RingtoneService extends Service {
 
     public static final String ACTION_STOP = "com.wjh.wakewise.action.STOP";
     public static final String ACTION_SNOOZE = "com.wjh.wakewise.action.SNOOZE";
+    /** 通过唤醒确认挑战（算对题=真醒了）后停止：先报 ALARM_ACKED 再走关闭流程。 */
+    public static final String ACTION_ACK = "com.wjh.wakewise.action.ACK";
     private static final long SNOOZE_MILLIS = 5 * 60_000L;
     private static final int NOTIFICATION_ID = 1001;
     public static final int NOTIFICATION_ID_LEAVE = 1002;
@@ -39,6 +41,35 @@ public class RingtoneService extends Service {
     private Vibrator vibrator;
     private String planId;
     private String label;
+
+    /** 渐进音量（参考 Fossify Clock）：30 秒从 20% 线性爬到 100%，被提前唤醒时更温和。 */
+    private static final long RAMP_MILLIS = 30_000L;
+    private static final float RAMP_FROM = 0.2f;
+    private android.os.Handler rampHandler;
+    private final Runnable volumeRamp = new Runnable() {
+        private long startAt = 0;
+
+        @Override
+        public void run() {
+            if (player == null) {
+                return;
+            }
+            if (startAt == 0) {
+                startAt = android.os.SystemClock.elapsedRealtime();
+            }
+            float progress = Math.min(1f,
+                    (android.os.SystemClock.elapsedRealtime() - startAt) / (float) RAMP_MILLIS);
+            float volume = RAMP_FROM + (1f - RAMP_FROM) * progress;
+            try {
+                player.setVolume(volume, volume);
+            } catch (Exception ignored) {
+                return; // 播放器异常（重新 prepare 等）：停爬坡，音量保持当前值
+            }
+            if (progress < 1f) {
+                rampHandler.postDelayed(this, 500);
+            }
+        }
+    };
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
@@ -55,6 +86,15 @@ public class RingtoneService extends Service {
         if (ACTION_SNOOZE.equals(action)) {
             LocalEventReporter.report(this, planId, "ALARM_SNOOZED");
             snooze();
+            return START_NOT_STICKY;
+        }
+        if (ACTION_ACK.equals(action)) {
+            // 先 ACK 后关：ALARM_ACKED 与 ALARM_DISMISSED 两条都要报，
+            // ackedAt（真醒时刻）在 dismissedAt 之前，供行为学习拆出干净的 ackLatency
+            LocalEventReporter.report(this, planId, "ALARM_ACKED");
+            LocalEventReporter.report(this, planId, "ALARM_DISMISSED");
+            stopRinging();
+            showLeftHomeNotification(planId);
             return START_NOT_STICKY;
         }
         startRinging(intent);
@@ -85,7 +125,21 @@ public class RingtoneService extends Service {
         }
 
         startSound();
+        startVolumeRamp();
         startVibration();
+    }
+
+    /** 渐进音量爬坡（每次响铃从头爬：贪睡重响也是新一次唤醒）。 */
+    private void startVolumeRamp() {
+        if (player == null) {
+            return; // 铃声初始化失败（静音闹钟）：不爬坡
+        }
+        rampHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        try {
+            player.setVolume(RAMP_FROM, RAMP_FROM);
+        } catch (Exception ignored) {
+        }
+        rampHandler.post(volumeRamp);
     }
 
     /**
@@ -173,6 +227,10 @@ public class RingtoneService extends Service {
     }
 
     private void stopRinging() {
+        if (rampHandler != null) {
+            rampHandler.removeCallbacksAndMessages(null);
+            rampHandler = null;
+        }
         if (player != null) {
             try {
                 if (player.isPlaying()) {
@@ -197,6 +255,10 @@ public class RingtoneService extends Service {
 
     @Override
     public void onDestroy() {
+        if (rampHandler != null) {
+            rampHandler.removeCallbacksAndMessages(null);
+            rampHandler = null;
+        }
         if (player != null) {
             try {
                 player.release();

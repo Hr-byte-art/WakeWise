@@ -11,6 +11,13 @@
     <string name="btn_snooze">贪睡 5 分钟</string>
     <string name="btn_dismiss">关闭</string>
 
+    <!-- 唤醒确认挑战（参考 QRAlarm 轻量版：算术题确认清醒） -->
+    <string name="ring_challenge_title">清醒确认：算对这道题才能关闭</string>
+    <string name="ring_challenge_answer_hint">输入答案</string>
+    <string name="ring_challenge_submit">确认关闭</string>
+    <string name="ring_challenge_wrong">再算一下，清醒点</string>
+    <string name="ring_challenge_kept_alarm">闹钟已停 · 明早见</string>
+
     <!-- 登录 -->
     <string name="login">登录</string>
     <string name="register">注册</string>
@@ -213,6 +220,7 @@
     <string name="me_row_exact_alarm_title">后台运行权限</string>
     <string name="me_row_exact_alarm_sub_on">已开启 · 息屏也能准点响</string>
     <string name="me_row_exact_alarm_sub_off">未开启 · 息屏时可能被推迟到亮屏才响，点此开启</string>
+    <string name="me_row_exact_alarm_sub_exact_off">精确闹钟权限被系统关闭 · 点此去开启</string>
     <string name="me_exact_alarm_toast">请在系统弹窗里允许后台运行，返回后生效</string>
     <string name="me_row_settings_sub">自带高德 key / LLM（可选）</string>
     <string name="me_row_recompute_title">立即重算明早计划</string>

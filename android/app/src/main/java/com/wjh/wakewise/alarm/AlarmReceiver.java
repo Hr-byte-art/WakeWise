@@ -5,7 +5,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 
-/** 闹钟触发入口：上报响铃事件并启动前台响铃服务（铃声 + 振动 + 全屏通知）。 */
+/**
+ * 闹钟触发入口：上报响铃事件并启动前台响铃服务（铃声 + 振动 + 全屏通知）。
+ * 触发前校验计划仍活跃（对照 AOSP DeskClock 响铃前校验闹钟启用状态）：
+ * 布防/作废竞态会让已作废（REVERTED/SUPERSEDED/EXECUTED）计划的 PendingIntent
+ * 仍被触发，此时必须静默吞掉，否则用户会被已撤销的闹钟叫醒。
+ */
 public class AlarmReceiver extends BroadcastReceiver {
 
     public static final String ACTION_FIRE = "com.wjh.wakewise.action.FIRE";
@@ -20,6 +25,9 @@ public class AlarmReceiver extends BroadcastReceiver {
             return;
         }
         String planId = intent.getStringExtra(EXTRA_PLAN_ID);
+        if (!planStillActive(context, planId)) {
+            return; // 已作废计划的迟到触发：静默吞掉（闹钟已撤销，不该再响）
+        }
         LocalEventReporter.report(context, planId, "ALARM_FIRED");
 
         Intent service = new Intent(context, RingtoneService.class);
@@ -28,6 +36,29 @@ public class AlarmReceiver extends BroadcastReceiver {
             context.startForegroundService(service);
         } else {
             context.startService(service);
+        }
+    }
+
+    /**
+     * 校验该 planId 在决策历史里仍处于活跃状态（PROPOSED/DISPATCHING/ARMED）。
+     * 本地兜底闹钟（无 planId）与查不到计划（Room 异常等）一律放行：
+     * 校验只是防竞态的闸门，绝不能变成"该响的闹钟不响"的新故障源。
+     */
+    private boolean planStillActive(Context context, String planId) {
+        if (planId == null || planId.isEmpty()) {
+            return true;
+        }
+        try {
+            com.wjh.wakewise.data.local.DecisionHistoryEntity plan =
+                    com.wjh.wakewise.data.LocalAlarmStore.get(context)
+                            .decisionHistoryDao().findByPlanId(planId);
+            if (plan == null) {
+                return true; // 计划不在库（如清库后残留布防）：放行，宁可多响不可不响
+            }
+            String status = plan.status;
+            return "PROPOSED".equals(status) || "DISPATCHING".equals(status) || "ARMED".equals(status);
+        } catch (Exception e) {
+            return true; // 校验链路自身失败：放行（闸门失效优于闹钟不响）
         }
     }
 }

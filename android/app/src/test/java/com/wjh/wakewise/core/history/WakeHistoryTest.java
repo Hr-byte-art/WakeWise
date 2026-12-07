@@ -63,6 +63,39 @@ public class WakeHistoryTest {
     }
 
     @Test
+    public void alarmAckedRecordsConfirmTimeAndKeepsFirst() {
+        // 唤醒确认挑战：ACKED 只在 DISMISSED 之前合法；重报保首次（真醒时刻）
+        WakeHistory h = new WakeHistory();
+        h.applyDeviceEvent("ALARM_FIRED", T0, TARGET);
+        h.applyDeviceEvent("ALARM_ACKED", T0.plusSeconds(45), TARGET);
+        h.applyDeviceEvent("ALARM_ACKED", T0.plusSeconds(90), TARGET); // 重复上报
+        h.applyDeviceEvent("ALARM_DISMISSED", T0.plusSeconds(120), TARGET);
+
+        assertThat(h.getAckedAt()).isEqualTo(T0.plusSeconds(45));
+        // ackLatency = ackedAt − triggeredAt：挑战耗时也是睡意程度的代理变量
+        assertThat(h.getAckedAt().toEpochMilli() - h.getTriggeredAt().toEpochMilli())
+                .isEqualTo(45_000L);
+        assertThat(h.getAckedAt().isBefore(h.getDismissedAt())).isTrue();
+    }
+
+    @Test
+    public void alarmAckedFillsTriggerWhenMissing() {
+        // 客户端漏报 FIRED 时 ACKED 同样兜底补 triggeredAt（与 DISMISSED 同语义）
+        WakeHistory h = new WakeHistory();
+        h.applyDeviceEvent("ALARM_ACKED", T0.plusSeconds(30), TARGET);
+        assertThat(h.getTriggeredAt()).isEqualTo(T0.plusSeconds(30));
+        assertThat(h.getAckedAt()).isEqualTo(T0.plusSeconds(30));
+    }
+
+    @Test
+    public void dismissedWithoutAckKeepsAckedAtNull() {
+        WakeHistory h = new WakeHistory();
+        h.applyDeviceEvent("ALARM_FIRED", T0, TARGET);
+        h.applyDeviceEvent("ALARM_DISMISSED", T0.plusSeconds(300), TARGET);
+        assertThat(h.getAckedAt()).isNull();
+    }
+
+    @Test
     public void unknownEventLeavesStateUntouched() {
         WakeHistory h = new WakeHistory();
         h.applyDeviceEvent("SOMETHING_ELSE", T0, TARGET);

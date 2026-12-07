@@ -68,7 +68,47 @@ public class AlarmRingActivity extends AppCompatActivity {
         binding.txtBrief.setText(R.string.ring_brief_loading);
         loadBrief();
         binding.btnSnooze.setOnClickListener(v -> sendToService(RingtoneService.ACTION_SNOOZE));
-        binding.btnDismiss.setOnClickListener(v -> sendToService(RingtoneService.ACTION_STOP));
+        // 点"关闭"不直接停：先出唤醒确认题，算对才算真醒了（参考 QRAlarm 轻量版）
+        binding.btnDismiss.setOnClickListener(v -> showChallenge());
+        binding.btnChallengeSubmit.setOnClickListener(v -> tryChallenge());
+    }
+
+    // ------------------------------------------------------------------ 唤醒确认挑战
+
+    /** 当前算术题答案（null=未出题；a+b 或 a−b，两位数以内，睡眼可算）。 */
+    private Integer challengeAnswer;
+
+    private void showChallenge() {
+        java.util.Random random = new java.util.Random();
+        int a = 10 + random.nextInt(60);
+        int b = 1 + random.nextInt(20);
+        boolean add = random.nextBoolean();
+        challengeAnswer = add ? a + b : a - b;
+        binding.txtChallengeTitle.setText(getString(
+                add ? R.string.ring_challenge_title : R.string.ring_challenge_title)
+                + "\n" + a + (add ? " + " : " − ") + b + " = ?");
+        binding.challengePanel.setVisibility(android.view.View.VISIBLE);
+        binding.challengeInput.requestFocus();
+    }
+
+    /** 答对 → 上报 ALARM_ACKED（真醒了）再停铃；答错只提示，闹钟继续响。 */
+    private void tryChallenge() {
+        if (challengeAnswer == null) {
+            return;
+        }
+        String text = binding.challengeInput.getText() == null
+                ? "" : binding.challengeInput.getText().toString().trim();
+        int answer;
+        try {
+            answer = Integer.parseInt(text);
+        } catch (NumberFormatException e) {
+            answer = Integer.MIN_VALUE;
+        }
+        if (answer != challengeAnswer) {
+            binding.challengeInputLayout.setError(getString(R.string.ring_challenge_wrong));
+            return;
+        }
+        sendToService(RingtoneService.ACTION_ACK);
     }
 
     @Override

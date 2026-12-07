@@ -335,7 +335,7 @@ public class OfflineDecisionOrchestrator {
                         occurredAtText, history.createdAt(), now, eventMaxFutureSkew, eventPastMargin);
         Instant occurredAt = sanitized.sanitized();
         switch (type) {
-            case "ALARM_FIRED", "ALARM_SNOOZED", "USER_LEFT_HOME" ->
+            case "ALARM_FIRED", "ALARM_SNOOZED", "ALARM_ACKED", "USER_LEFT_HOME" ->
                     wakeHistory.applyDeviceEvent(type, occurredAt, history.targetAt());
             case "ALARM_DISMISSED" -> {
                 wakeHistory.applyDeviceEvent(type, occurredAt, history.targetAt());

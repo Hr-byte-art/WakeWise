@@ -341,6 +341,27 @@ public class OfflineDecisionOrchestratorTest {
     }
 
     @Test
+    public void alarmAckedRecordsFirstAckAndKeepsPlanStatus() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plusSeconds(600);
+        orchestrator.recordDeviceEvent("evt-1", planId, "ALARM_FIRED", NOW.toString());
+        // 通过挑战：真醒了
+        orchestrator.recordDeviceEvent("evt-2", planId, "ALARM_ACKED",
+                NOW.plusSeconds(45).toString());
+        // 重复上报（重试）：保首次
+        orchestrator.recordDeviceEvent("evt-3", planId, "ALARM_ACKED",
+                NOW.plusSeconds(90).toString());
+
+        WakeHistory h = store.wakeHistoriesByPlan.get(planId);
+        assertThat(h.getAckedAt()).isEqualTo(NOW.plusSeconds(45));
+        // ACK 只记清醒时刻，不推进计划状态（EXECUTED 由 DISMISSED 负责）
+        assertThat(store.plans.get(planId).status()).isEqualTo("PROPOSED");
+    }
+
+    @Test
     public void snoozeRefireKeepsFirstTrigger() {
         Alarm alarm = arriveByAlarm();
         saveRule(alarm, 1);

@@ -43,6 +43,12 @@
 
 ## 二、待做：后续功能（按优先级）
 
+> 2026-12-07 开源闹钟调研沉淀出三项融合功能，方案细节见 `相关文档/WakeWise-开源闹钟调研与融合方案.md`。三项均可独立成 MR，均不触碰决策引擎纯函数语义。
+
+- [x] **渐进音量 + 唤醒确认（轻量版）**（2026-12-07）：① `RingtoneService` 响铃前 30s 音量 20%→100% 线性爬升（500ms 步进，贪睡重响从头爬，铃声初始化失败静默跳过）；② 响铃页"关闭"改两段式：先出两位数加减算术题，算对才停（答错只提示闹钟继续响，参考 QRAlarm 轻量版）；③ 新增 `ALARM_ACKED` 事件（通过挑战=真醒了，重报保首次），`WakeHistory` 加 `ackedAt` 字段（Room v7 破坏性迁移），`ackLatency = ackedAt − triggeredAt` 留作行为学习新信号；④ ACK 与 DISMISSED 成对上报（先 ACK 后关），校准链路语义不变。162/162 绿 + assembleDebug 通过；**真机验证待跑**（挑战 UI 交互 + 渐进音量实际听感 + 装新 APK 后 Room v7 清库重新布防）
+- [x] **布防健壮性加固（对照 AOSP DeskClock）**（2026-12-07）：`setAlarmClock`/开机/升级重排/周期自愈此前已就位（见"已完成"三条修复），本次补齐三个缺口——① **时区与时间变更重排（最大缺口）**：`BootReceiver` 与 Manifest 补 `TIMEZONE_CHANGED`/`TIME_SET` 广播，跨时区飞行或手动改时间后走现有 `rescheduleAllFromCache` + `PlanSyncWorker` 自愈；② `MeFragment` 权限行补 `canScheduleExactAlarms()` 检查（API 31+），被系统关掉时跳 `ACTION_REQUEST_SCHEDULE_EXACT_ALARM` 设置页；③ `AlarmReceiver` 触发前校验计划仍活跃（PROPOSED/DISPATCHING/ARMED），已作废计划迟到触发静默吞掉；校验链路自身失败或计划不在库一律放行（宁可多响不可不响，闸门绝不能变成新故障源）。162/162 绿 + assembleDebug 通过；真机待验证：改时区/时间后闹钟重排、作废计划不再响
+- [ ] **晨间"早出发"理由透出**（参考 AlarmIf 思路自实现）：决策引擎已按 `WeatherRisk` 提前唤醒时刻，缺"为什么早响"的展示——晨间简报加结构化 `wakeReason` 字段（"降雨 70%，通勤 ETA +12min，已提前 15 分钟"），单机版在 `LocalMorningBrief` 组装（数据全在天气快照+ETA 缓存），响铃页/首页展示；理由缺失静默降级普通文案（"闹钟不能"红线）。产品叙事价值高成本最低：把"闹钟早响了"变成"AI 帮你避开了雨"
+
 - [x] **今日穿搭 · 出行提示**（2026-11-30，`4be7f00`）：Open-Meteo 扩体感/风速/阵风三字段，`OutfitAdvisor` 纯函数按体感 7 档给衣着建议 + 风力（蒲福 8 档）/降水/极端温度叠加提示；首页新增卡片。DB version 4（天气快照加三列）。107/107 绿
 - [x] **桌面小组件（AppWidget）**（2026-11-30）：2x2 卡片显示穿搭标题/摘要/体感风力页脚；点标题开 App、点"刷新"拉一次天气；`WidgetRefreshWorker` 后台重算（只读快照，手动刷新才走网络）；`updatePeriodMillis` 30 分钟系统刷新；每日 04:57 定时联网刷新一次（WorkManager 24h 周期 + CONNECTED 约束，跟随清晨最新预报）；页面/夜间评估/事件后均联动刷新。首页进入改为主动拉一次天气（作废本窗口旧快照）。130/130 绿
 

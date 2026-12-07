@@ -10,6 +10,7 @@ import androidx.room.RoomDatabase;
  * 本地缓存库：含免服务器单机版八表（闹钟/规则/睡眠记录/决策历史/事件流水/
  * 行为学习/天气缓存/交通缓存，见 data/local）。
  * version 6：天气快照新增紫外线/湿度两列。
+ * version 7：睡眠记录新增唤醒确认时刻（ackedAt，ALARM_ACKED 事件）。
  * 开发期沿用破坏性迁移：升级清库后已布防闹钟需重建。
  */
 @Database(entities = {ScheduledAlarm.class, MorningBriefCache.class,
@@ -21,7 +22,7 @@ import androidx.room.RoomDatabase;
         com.wjh.wakewise.data.local.BehaviorLearningEntity.class,
         com.wjh.wakewise.data.local.WeatherSnapshotEntity.class,
         com.wjh.wakewise.data.local.TrafficSnapshotEntity.class},
-        version = 6, exportSchema = false)
+        version = 7, exportSchema = false)
 public abstract class LocalAlarmStore extends RoomDatabase {
 
     private static volatile LocalAlarmStore instance;

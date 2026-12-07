@@ -29,6 +29,9 @@ public class WakeHistoryEntity {
 
     public Long dismissedAt;
 
+    /** 唤醒确认时刻（ALARM_ACKED，通过起床挑战；null=未启用/未通过）。 */
+    public Long ackedAt;
+
     public Long leftHomeAt;
 
     public int snoozeCount;
