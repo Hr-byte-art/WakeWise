@@ -21,6 +21,15 @@ public final class MorningWeatherAggregator {
      * 聚合 HourlyForecast 为晨间天气快照；窗口内无数据（全缺测）返回 empty。
      */
     public static Optional<Snapshot> aggregate(OpenMeteoClient.HourlyForecast hourly) {
+        return aggregate(hourly, null);
+    }
+
+    /**
+     * 按日期过滤后再聚合：拉两天数据（昨日+今日）时必须传 targetDate，
+     * 否则昨日的 05:00-10:00 会混入今日快照。targetDate 为 null 时不按日期过滤（兼容旧调用）。
+     */
+    public static Optional<Snapshot> aggregate(OpenMeteoClient.HourlyForecast hourly,
+                                               java.time.LocalDate targetDate) {
         double tempSum = 0;
         double apparentSum = 0;
         double windMax = 0;
@@ -32,6 +41,9 @@ public final class MorningWeatherAggregator {
         double precipMmTotal = 0;
         int codeMax = 0;
         for (int i = 0; i < hourly.time().size(); i++) {
+            if (targetDate != null && !hourly.time().get(i).startsWith(targetDate.toString())) {
+                continue;
+            }
             LocalTime hour = LocalTime.parse(hourly.time().get(i).substring(11));
             if (hour.getHour() < WINDOW_START_HOUR || hour.getHour() >= WINDOW_END_HOUR) {
                 continue;
@@ -60,6 +72,33 @@ public final class MorningWeatherAggregator {
                 round(gustMax, 1),
                 round(uvMax, 1),
                 round(humiditySum / tempCount, 0)));
+    }
+
+    /**
+     * 昨日 05:00-10:00 体感均值（℃）：用于"比昨天冷/暖 X℃"提示。
+     * 只取 targetDate 前一天、小时在晨间窗口内的点；无数据返回 empty。
+     */
+    public static java.util.Optional<Double> previousDayApparentMean(
+            OpenMeteoClient.HourlyForecast hourly, java.time.LocalDate targetDate) {
+        if (hourly == null || targetDate == null) {
+            return java.util.Optional.empty();
+        }
+        String yesterday = targetDate.minusDays(1).toString();
+        double sum = 0;
+        int count = 0;
+        for (int i = 0; i < hourly.time().size(); i++) {
+            String t = hourly.time().get(i);
+            if (t.isBlank() || t.length() < 13 || !t.startsWith(yesterday)) {
+                continue;
+            }
+            int hour = LocalTime.parse(t.substring(11)).getHour();
+            if (hour < WINDOW_START_HOUR || hour >= WINDOW_END_HOUR) {
+                continue;
+            }
+            sum += hourly.apparentAt(i);
+            count++;
+        }
+        return count == 0 ? java.util.Optional.empty() : java.util.Optional.of(sum / count);
     }
 
     /** 快照 → 决策引擎消费的 WeatherRisk（自 WeatherService.toRisk 移植）。 */

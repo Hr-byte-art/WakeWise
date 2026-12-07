@@ -59,12 +59,14 @@ public final class LocalMorningBrief {
         // 1. 下一个计划：同闹钟取最新活跃计划（后端 pending 语义）
         fillPlan(context, wiring, db, dto);
         // 2. 天气（无计划时也展示，对齐后端"明天有闹钟才统计 traffic"的行为）
-        WeatherRisk risk = pullWeather
+        CachedWeatherSource.DayRisk day = pullWeather
                 ? pullWeather(wiring, user, zone, context, dto)
                 : fillWeather(wiring, user, zone, context, dto);
-        // 2.5 穿搭建议（天气可用时；纯函数，无额外网络）
+        WeatherRisk risk = day.risk();
+        // 2.5 穿搭建议（天气可用时；纯函数，无额外网络；昨日均值可能为 null，跳过昨对比）
         if (risk != null && risk.available()) {
-            dto.outfit = com.wjh.wakewise.core.weather.OutfitAdvisor.advise(risk);
+            dto.outfit = com.wjh.wakewise.core.weather.OutfitAdvisor.advise(
+                    risk, day.previousApparentC());
         }
         dto.weatherRisk = risk;
         // 3. 明日首个日程（本地 CalendarProvider，增强链路）
@@ -158,8 +160,8 @@ public final class LocalMorningBrief {
     }
 
     /** 强制网络拉取（CachedWeatherSource 内部写快照缓存）；失败回落只读缓存。 */
-    private static WeatherRisk pullWeather(Wiring wiring, UserProfile user, ZoneId zone,
-                                           Context context, MorningContextDto dto) {
+    private static CachedWeatherSource.DayRisk pullWeather(Wiring wiring, UserProfile user, ZoneId zone,
+                                                           Context context, MorningContextDto dto) {
         try {
             // 城市为空时无从拉取，直接走缓存读
             if (user.getCity() == null || user.getCity().isBlank()) {
@@ -185,14 +187,15 @@ public final class LocalMorningBrief {
         }
     }
 
-    private static WeatherRisk fillWeather(Wiring wiring, UserProfile user, ZoneId zone,
-                                           android.content.Context context, MorningContextDto dto) {
+    private static CachedWeatherSource.DayRisk fillWeather(Wiring wiring, UserProfile user, ZoneId zone,
+                                                           android.content.Context context, MorningContextDto dto) {
         try {
             LocalDate tomorrow = LocalDate.now(zone).plusDays(1);
-            WeatherRisk risk = new CachedWeatherSource(LocalAlarmStore.get(context))
-                    .morningRisk(user, tomorrow, zone);
-            if (!risk.available()) {
-                return null;
+            CachedWeatherSource.DayRisk day = new CachedWeatherSource(LocalAlarmStore.get(context))
+                    .morningRiskWithHistory(user, tomorrow, zone);
+            WeatherRisk risk = day.risk();
+            if (risk == null || !risk.available()) {
+                return new CachedWeatherSource.DayRisk(null, null);
             }
             WeatherDto weather = new WeatherDto();
             weather.level = risk.level();
@@ -200,10 +203,10 @@ public final class LocalMorningBrief {
             weather.suggestions = weatherSuggestions(risk);
             weather.alert = risk.alertLevel();
             dto.weather = weather;
-            return risk;
+            return day;
         } catch (Exception ignored) {
             // 天气是增强链路
-            return null;
+            return new CachedWeatherSource.DayRisk(null, null);
         }
     }
 

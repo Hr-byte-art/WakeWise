@@ -40,6 +40,14 @@ public final class OutfitAdvisor {
     }
 
     public static Result advise(WeatherRisk weather) {
+        return advise(weather, null);
+    }
+
+    /**
+     * @param previousDayApparentC 昨日晨间体感均值（℃）；null 表示无历史，跳过"与昨天对比"。
+     *                             由 Open-Meteo 48 小时响应算出，属增强信息，缺失不影响其余建议。
+     */
+    public static Result advise(WeatherRisk weather, Double previousDayApparentC) {
         if (weather == null || !weather.available()) {
             return Result.unavailable();
         }
@@ -101,6 +109,17 @@ public final class OutfitAdvisor {
             items.add(new Advice(KIND_TIP, "体感偏热，注意防晒与补水，选透气面料"));
         } else if (weather.severeAlert()) {
             items.add(new Advice(KIND_TIP, "有强天气预警，出门前再确认一次天气"));
+        }
+
+        // 5. 与昨天对比（差 ≥2℃ 才提示；无历史静默跳过；放在最后不影响小组件取"第一条非衣着项"）
+        if (previousDayApparentC != null) {
+            double diff = feels - previousDayApparentC;
+            if (Math.abs(diff) >= 2) {
+                int abs = (int) Math.round(Math.abs(diff));
+                items.add(new Advice(KIND_TIP, diff < 0
+                        ? "比昨天冷 " + abs + "℃，加件外套"
+                        : "比昨天暖 " + abs + "℃，可少穿一层"));
+            }
         }
 
         return new Result(clothing.title, clothing.summary, items);

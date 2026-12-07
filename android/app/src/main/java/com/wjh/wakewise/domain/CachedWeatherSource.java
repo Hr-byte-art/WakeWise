@@ -42,11 +42,23 @@ public class CachedWeatherSource implements OfflineDecisionOrchestrator.WeatherS
         this.client = client;
     }
 
+    /** 今日风险 + 昨日晨间体感均值（供穿搭"与昨天对比"；无历史为 null）。 */
+    public record DayRisk(WeatherRisk risk, Double previousApparentC) {
+    }
+
     @Override
     public WeatherRisk morningRisk(UserProfile user, LocalDate targetDate, ZoneId zone) {
+        return morningRiskWithHistory(user, targetDate, zone).risk();
+    }
+
+    /**
+     * 带历史的装配：缓存命中无法回溯昨日（快照只存今日），previousApparentC 为 null；
+     * 未命中时一次请求（48 小时）同时装配今日快照与昨日均值。任何失败 → unavailable + null。
+     */
+    public DayRisk morningRiskWithHistory(UserProfile user, LocalDate targetDate, ZoneId zone) {
         String city = user.getCity();
         if (city == null || city.isBlank()) {
-            return WeatherRisk.unavailable();
+            return new DayRisk(WeatherRisk.unavailable(), null);
         }
         Instant windowStart = targetDate.atTime(WINDOW_START_HOUR, 0).atZone(zone).toInstant();
         long now = System.currentTimeMillis();
@@ -54,21 +66,21 @@ public class CachedWeatherSource implements OfflineDecisionOrchestrator.WeatherS
             WeatherSnapshotEntity cached = db.weatherSnapshotDao()
                     .findFresh(city, windowStart.toEpochMilli(), now);
             if (cached != null) {
-                return CoreMappers.toWeatherRisk(cached);
+                return new DayRisk(CoreMappers.toWeatherRisk(cached), null);
             }
             Optional<OpenMeteoClient.GeoLocation> geo = client.geocode(city);
             if (geo.isEmpty()) {
-                return WeatherRisk.unavailable();
+                return new DayRisk(WeatherRisk.unavailable(), null);
             }
             Optional<OpenMeteoClient.HourlyForecast> forecast =
                     client.forecast(geo.get().latitude(), geo.get().longitude(), targetDate);
             if (forecast.isEmpty()) {
-                return WeatherRisk.unavailable();
+                return new DayRisk(WeatherRisk.unavailable(), null);
             }
             Optional<MorningWeatherAggregator.Snapshot> snapshot =
-                    MorningWeatherAggregator.aggregate(forecast.get());
+                    MorningWeatherAggregator.aggregate(forecast.get(), targetDate);
             if (snapshot.isEmpty()) {
-                return WeatherRisk.unavailable();
+                return new DayRisk(WeatherRisk.unavailable(), null);
             }
             WeatherSnapshotEntity entity = new WeatherSnapshotEntity();
             entity.id = com.wjh.wakewise.core.common.Ids.newId();
@@ -88,9 +100,11 @@ public class CachedWeatherSource implements OfflineDecisionOrchestrator.WeatherS
             entity.expiresAt = now + CACHE_TTL.toMillis();
             entity.createdAt = now;
             db.weatherSnapshotDao().insert(entity);
-            return MorningWeatherAggregator.toRisk(snapshot.get());
+            Double previous = MorningWeatherAggregator
+                    .previousDayApparentMean(forecast.get(), targetDate).orElse(null);
+            return new DayRisk(MorningWeatherAggregator.toRisk(snapshot.get()), previous);
         } catch (Exception e) {
-            return WeatherRisk.unavailable();
+            return new DayRisk(WeatherRisk.unavailable(), null);
         }
     }
 }

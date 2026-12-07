@@ -87,8 +87,10 @@ public class OpenMeteoClientTest {
         assertThat(hourly.precipMm()).containsExactly(0.4, 0.0);
         assertThat(hourly.weatherCode()).containsExactly(61, 1);
         String query = server.takeRequest().getPath();
+        // start_date 前移一天（拿昨日+今日 48 小时）；不用 past_days（会与 start_date 冲突）
         assertThat(query).contains("hourly=temperature_2m").contains("timezone=auto")
-                .contains("start_date=2026-11-17").contains("end_date=2026-11-17");
+                .contains("start_date=2026-11-16").contains("end_date=2026-11-17")
+                .doesNotContain("past_days");
     }
 
     @Test

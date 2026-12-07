@@ -69,6 +69,31 @@ public class OutfitAdvisorTest {
     }
 
     @Test
+    public void comparesWithYesterdayBeyondTwoDegrees() {
+        // 今天体感 12，昨天 16 → 冷 4℃
+        OutfitAdvisor.Result colder = OutfitAdvisor.advise(weather(15, 12, 0, 0, 0, 0), 16.0);
+        assertThat(texts(colder)).anyMatch(t -> t.contains("比昨天冷 4℃"));
+
+        // 今天体感 12，昨天 10 → 暖 2℃（阈值含等号）
+        OutfitAdvisor.Result warmer = OutfitAdvisor.advise(weather(15, 12, 0, 0, 0, 0), 10.0);
+        assertThat(texts(warmer)).anyMatch(t -> t.contains("比昨天暖 2℃"));
+
+        // 差 1℃ 不提示
+        OutfitAdvisor.Result none = OutfitAdvisor.advise(weather(15, 12, 0, 0, 0, 0), 13.0);
+        assertThat(texts(none)).noneMatch(t -> t.contains("比昨天"));
+
+        // 无历史：不提示且不崩
+        assertThat(texts(OutfitAdvisor.advise(weather(15, 12, 0, 0, 0, 0), null)))
+                .noneMatch(t -> t.contains("比昨天"));
+    }
+
+    @Test
+    public void unavailableWeatherWithHistoryStillUnavailable() {
+        assertThat(OutfitAdvisor.advise(WeatherRisk.unavailable(), 15.0).available()).isFalse();
+        assertThat(OutfitAdvisor.advise(null, 15.0).available()).isFalse();
+    }
+
+    @Test
     public void summaryIsACompleteOutfitLine() {
         OutfitAdvisor.Result r = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0));
         assertThat(r.summary()).contains(" · ").contains("裤").contains("鞋");
