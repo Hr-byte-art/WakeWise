@@ -33,6 +33,8 @@ public final class OutfitAdvisor {
     public static final String KIND_WIND = "WIND";
     public static final String KIND_RAIN = "RAIN";
     public static final String KIND_TIP = "TIP";
+    /** 分层结构：贴身层 / 中间层 / 外层（仅在有叠穿时输出）。 */
+    public static final String KIND_LAYER = "LAYER";
 
     private OutfitAdvisor() {
     }
@@ -71,6 +73,11 @@ public final class OutfitAdvisor {
             items.add(new Advice(KIND_RAIN, "可能有零星小雨，带把折叠伞更稳妥"));
         }
 
+        // 3.4 分层结构：紧跟在降水之后（小组件取"第一条非衣着项"仍命中风力/降水）
+        for (String layer : clothing.layers) {
+            items.add(new Advice(KIND_LAYER, layer));
+        }
+
         // 3.5 紫外线：防晒提示（白天出门相关）
         if (weather.uvLevel() >= 2) {
             items.add(new Advice(KIND_TIP, weather.uvLevel() >= 3
@@ -103,40 +110,45 @@ public final class OutfitAdvisor {
      * 体感温度分档：8 档对齐《穿衣气象指数》/和风天气穿衣指数的等级词
      * （炎热/热/舒适/较舒适/较冷/冷/寒冷/严寒），每档含标题、一句话摘要与完整建议。
      */
-    private record Clothing(String title, String summary, String text) {
+    private record Clothing(String title, String summary, String text, List<String> layers) {
     }
 
     private static Clothing clothingFor(double feels) {
         if (feels >= 29) {
             return new Clothing("炎热 · 清凉", "短袖短裤 + 防晒",
-                    "炎热（体感 " + fmt(feels) + "℃）：短袖短裤，注意防晒，多补充水分");
+                    "炎热（体感 " + fmt(feels) + "℃）：短袖短裤，注意防晒，多补充水分", List.of());
         }
         if (feels >= 24) {
             return new Clothing("热 · 短袖", "短袖 + 薄长裤/裙",
-                    "热（体感 " + fmt(feels) + "℃）：短袖 T 恤 + 薄长裤或裙装，选透气面料");
+                    "热（体感 " + fmt(feels) + "℃）：短袖 T 恤 + 薄长裤或裙装，选透气面料", List.of());
         }
         if (feels >= 19) {
             return new Clothing("舒适 · 单层", "长袖或衬衫即可",
-                    "舒适（体感 " + fmt(feels) + "℃）：长袖单层即可，室内外都合适");
+                    "舒适（体感 " + fmt(feels) + "℃）：长袖单层即可，室内外都合适", List.of());
         }
         if (feels >= 14) {
             return new Clothing("较舒适 · 薄外套", "薄外套 + 长袖",
-                    "较舒适（体感 " + fmt(feels) + "℃）：薄外套 + 长袖上衣，可随身带一件");
+                    "较舒适（体感 " + fmt(feels) + "℃）：薄外套 + 长袖上衣，可随身带一件",
+                    List.of("贴身层：长袖 T 恤", "外层：薄外套或开衫"));
         }
         if (feels >= 8) {
             return new Clothing("较冷 · 外套", "夹克/风衣 + 薄毛衣",
-                    "较冷（体感 " + fmt(feels) + "℃）：夹克或风衣 + 薄毛衣，注意脖子和手腕保暖");
+                    "较冷（体感 " + fmt(feels) + "℃）：夹克或风衣 + 薄毛衣，注意脖子和手腕保暖",
+                    List.of("贴身层：长袖打底", "中间层：薄毛衣或针织衫", "外层：夹克或风衣"));
         }
         if (feels >= 0) {
             return new Clothing("冷 · 厚外套", "厚外套或大衣 + 毛衣",
-                    "冷（体感 " + fmt(feels) + "℃）：厚外套或大衣 + 毛衣 + 长裤，注意颈部和手部保暖");
+                    "冷（体感 " + fmt(feels) + "℃）：厚外套或大衣 + 毛衣 + 长裤，注意颈部和手部保暖",
+                    List.of("贴身层：长袖打底", "中间层：毛衣或卫衣", "外层：大衣或厚外套"));
         }
         if (feels >= -5) {
             return new Clothing("寒冷 · 羽绒", "羽绒服 + 毛衣",
-                    "寒冷（体感 " + fmt(feels) + "℃）：羽绒服 + 毛衣 + 加绒裤，戴好围巾手套");
+                    "寒冷（体感 " + fmt(feels) + "℃）：羽绒服 + 毛衣 + 加绒裤，戴好围巾手套",
+                    List.of("贴身层：保暖内衣", "中间层：厚毛衣", "外层：羽绒服"));
         }
         return new Clothing("严寒 · 重保暖", "羽绒服 + 厚毛衣 + 围巾手套",
-                "严寒（体感 " + fmt(feels) + "℃）：羽绒服 + 厚毛衣 + 加绒裤，围巾手套帽子齐全");
+                "严寒（体感 " + fmt(feels) + "℃）：羽绒服 + 厚毛衣 + 加绒裤，围巾手套帽子齐全",
+                List.of("贴身层：保暖内衣 + 加绒内胆", "中间层：厚毛衣", "外层：厚羽绒服 + 围巾手套"));
     }
 
     private static String fmt(double value) {

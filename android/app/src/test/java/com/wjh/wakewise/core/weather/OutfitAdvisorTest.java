@@ -69,6 +69,26 @@ public class OutfitAdvisorTest {
     }
 
     @Test
+    public void coldTierEmitsLayeredAdviceAfterRain() {
+        // 3℃ 属"冷·厚外套"，应有贴身层 + 外层（可能还有中间层）
+        OutfitAdvisor.Result cold = OutfitAdvisor.advise(weather(3, 3, 0, 0, 0, 0));
+        List<String> layers = cold.items().stream()
+                .filter(a -> OutfitAdvisor.KIND_LAYER.equals(a.kind()))
+                .map(OutfitAdvisor.Advice::text).toList();
+        assertThat(layers).anyMatch(t -> t.contains("贴身层"))
+                .anyMatch(t -> t.contains("外层"));
+
+        // 分层项必须排在降水之后，保证小组件"第一条非衣着项"仍是风力/降水
+        List<String> kinds = cold.items().stream().map(OutfitAdvisor.Advice::kind).toList();
+        assertThat(kinds.indexOf(OutfitAdvisor.KIND_LAYER))
+                .isGreaterThan(kinds.lastIndexOf(OutfitAdvisor.KIND_RAIN));
+
+        // 炎热档无分层
+        OutfitAdvisor.Result hot = OutfitAdvisor.advise(weather(33, 33, 0, 0, 0, 0));
+        assertThat(hot.items()).noneMatch(a -> OutfitAdvisor.KIND_LAYER.equals(a.kind()));
+    }
+
+    @Test
     public void severeColdAddsWarmthTip() {
         OutfitAdvisor.Result freezing = OutfitAdvisor.advise(weather(-5, -8, 0, 0, 0, 0));
         assertThat(freezing.title()).contains("严寒");
