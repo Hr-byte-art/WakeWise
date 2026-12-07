@@ -64,9 +64,10 @@ public class Wiring {
         return store.inTx(() -> orchestrator.evaluateAndPropose(alarm, user, trigger));
     }
 
-    /** 预览（只读，无事务副作用）。 */
-    public WakePlan preview(Alarm alarm, UserProfile user, Integer overrideMaxAdvance) {
-        return orchestrator.preview(alarm, user, overrideMaxAdvance);
+    /** 预览（只读，无事务副作用）：编辑页用表单规则估值（闹钟可能尚未保存、无 id 无库规则）。 */
+    public WakePlan preview(Alarm alarm, UserProfile user,
+                            com.wjh.wakewise.core.model.AlarmRule formRule) {
+        return orchestrator.preview(alarm, user, formRule);
     }
 
     public OfflineDecisionOrchestrator.PlanRow confirm(String planId) {

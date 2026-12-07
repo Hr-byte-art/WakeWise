@@ -147,10 +147,19 @@ public class OfflineDecisionOrchestrator {
         return withPersistence(computed, history);
     }
 
-    /** 预览（不落库）：编辑页"预估明早计划"。 */
-    public WakePlan preview(Alarm alarm, UserProfile user, Integer overrideMaxAdvance) {
+    /** 预览（不落库）：编辑页"预估明早计划"，用表单当下的规则（闹钟可能尚未保存）。 */
+    public WakePlan preview(Alarm alarm, UserProfile user, AlarmRule formRule) {
+        return preview(alarm, user, null, formRule);
+    }
+
+    /**
+     * 完整预览入口（不落库）。formRule 非空时优先于库中规则（编辑页表单）；
+     * 为空时回落 requireRule 读库（已有闹钟）。overrideMaxAdvance 覆盖规则值（null = 用规则值）。
+     */
+    public WakePlan preview(Alarm alarm, UserProfile user, Integer overrideMaxAdvance,
+                            AlarmRule formRule) {
         if (alarm.getTargetType() == Alarm.AlarmType.ARRIVE_BY) {
-            return compute(alarm, user, overrideMaxAdvance);
+            return compute(alarm, user, overrideMaxAdvance, formRule);
         }
         ZoneId zone = ZoneId.of(user.getTimezone());
         Instant wakeAt = Recurrence.nextOccurrence(
@@ -205,12 +214,18 @@ public class OfflineDecisionOrchestrator {
 
     /** 组装上下文并调用引擎（不落库）。 */
     private WakePlan compute(Alarm alarm, UserProfile user, Integer overrideMaxAdvance) {
+        return compute(alarm, user, overrideMaxAdvance, null);
+    }
+
+    /** 组装上下文并调用引擎（不落库）；formRule 非空则优先于库中规则（预览未保存表单）。 */
+    private WakePlan compute(Alarm alarm, UserProfile user, Integer overrideMaxAdvance,
+                             AlarmRule formRule) {
         ZoneId zone = ZoneId.of(user.getTimezone());
         Instant targetAt = Recurrence.nextOccurrence(
                 Recurrence.parse(alarm.getRecurrence()), alarm.getTargetLocalTime(), zone, clock.now());
         LocalDate targetDate = LocalDate.ofInstant(targetAt, zone);
 
-        AlarmRule rule = requireRule(alarm.getId());
+        AlarmRule rule = formRule != null ? formRule : requireRule(alarm.getId());
         WeatherRisk weather = weatherSource.morningRisk(user, targetDate, zone);
         // 真实通勤 ETA（增强链路：不可用回落 rule 手填分钟，modelVersion 不带 +ETA）
         TravelTime travel = etaSource.estimate(user, alarm, byokSource.amapKey());

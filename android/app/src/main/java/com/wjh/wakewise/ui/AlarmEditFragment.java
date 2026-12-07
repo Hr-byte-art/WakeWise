@@ -343,7 +343,7 @@ public class AlarmEditFragment extends Fragment {
             try {
                 Wiring wiring = Wiring.get(requireContext());
                 WakePlan plan = wiring.preview(form.toCore(),
-                        wiring.loadProfile(requireContext()), form.maxAdvance);
+                        wiring.loadProfile(requireContext()), form.toRule());
                 Async.main(() -> showPreviewDialog(plan));
             } catch (Exception e) {
                 Async.main(() -> {

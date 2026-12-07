@@ -208,12 +208,44 @@ public class OfflineDecisionOrchestratorTest {
         Alarm alarm = arriveByAlarm();
         saveRule(alarm, 1);
 
-        WakePlan plan = orchestrator.preview(alarm, user(), null);
+        WakePlan plan = orchestrator.preview(alarm, user(), null, null);
 
         assertThat(plan.status()).isEqualTo("PREVIEW");
         assertThat(plan.planId()).isNull();
         assertThat(store.plans).isEmpty();
         assertThat(notifier.all()).isEmpty();
+    }
+
+    @Test
+    public void previewWithUnsavedAlarmUsesFormRuleInsteadOfDatabase() {
+        // 编辑页"预估明早计划"：闹钟还没保存（id 为 null、库里无规则），
+        // 预览必须用表单当下的规则算出结果，而不是抛"闹钟规则不存在"
+        Alarm draft = arriveByAlarm();
+        draft.setId(null);
+
+        AlarmRule formRule = new AlarmRule();
+        formRule.setPrepDurationMin(25);
+        formRule.setCommuteMinutes(35);
+        formRule.setMaxAdvanceMin(20);
+        formRule.setAutomationLevel(1);
+
+        WakePlan plan = orchestrator.preview(draft, user(), formRule);
+
+        assertThat(plan.status()).isEqualTo("PREVIEW");
+        assertThat(plan.recommendedWakeAt()).isNotNull();
+        assertThat(store.plans).isEmpty();
+    }
+
+    @Test
+    public void previewFallsBackToStoredRuleWhenNoFormRule() {
+        // 兼容旧调用：未传表单规则时仍从库读（编辑已有闹钟场景）
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+
+        WakePlan plan = orchestrator.preview(alarm, user(), null, null);
+
+        assertThat(plan.status()).isEqualTo("PREVIEW");
+        assertThat(plan.planId()).isNull();
     }
 
     // ------------------------------------------------------------------ 撤销
