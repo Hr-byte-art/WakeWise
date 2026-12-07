@@ -18,6 +18,7 @@ import com.wjh.wakewise.data.LocalDtos.MorningContextDto;
 import com.wjh.wakewise.data.LocalDtos.TrafficDto;
 import com.wjh.wakewise.data.LocalDtos.WakePlanDto;
 import com.wjh.wakewise.data.LocalDtos.WeatherDto;
+import com.wjh.wakewise.data.MorningBriefStore;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -63,10 +64,14 @@ public final class LocalMorningBrief {
                 ? pullWeather(wiring, user, zone, context, dto)
                 : fillWeather(wiring, user, zone, context, dto);
         WeatherRisk risk = day.risk();
+        // 昨日均值：本次拉到就用本次的；缓存重建时复用上一份简报（天气未变时），避免对比提示闪烁
+        Double previous = day.previousApparentC() != null
+                ? day.previousApparentC()
+                : reusedPreviousApparent(risk, MorningBriefStore.read(context));
+        dto.previousApparentC = previous;
         // 2.5 穿搭建议（天气可用时；纯函数，无额外网络；昨日均值可能为 null，跳过昨对比）
         if (risk != null && risk.available()) {
-            dto.outfit = com.wjh.wakewise.core.weather.OutfitAdvisor.advise(
-                    risk, day.previousApparentC());
+            dto.outfit = com.wjh.wakewise.core.weather.OutfitAdvisor.advise(risk, previous);
         }
         dto.weatherRisk = risk;
         // 3. 明日首个日程（本地 CalendarProvider，增强链路）
@@ -185,6 +190,23 @@ public final class LocalMorningBrief {
         } catch (Exception ignored) {
             // 清理失败只会让本次读到旧缓存，可接受
         }
+    }
+
+    /**
+     * 缓存重建时复用上一份简报的昨日均值：仅当天气快照未变（同体感）才复用，
+     * 避免首页 phase0（带提示）→ phase1（缓存无历史）之间对比提示闪烁。
+     * 任一为空或天气已变返回 null（不提示）。
+     */
+    static Double reusedPreviousApparent(WeatherRisk current, MorningContextDto last) {
+        if (current == null || last == null || last.weatherRisk == null) {
+            return null;
+        }
+        if (last.previousApparentC == null) {
+            return null;
+        }
+        return Double.compare(current.apparentTemperatureC(),
+                last.weatherRisk.apparentTemperatureC()) == 0
+                ? last.previousApparentC : null;
     }
 
     private static CachedWeatherSource.DayRisk fillWeather(Wiring wiring, UserProfile user, ZoneId zone,

@@ -41,10 +41,14 @@ public final class MorningWeatherAggregator {
         double precipMmTotal = 0;
         int codeMax = 0;
         for (int i = 0; i < hourly.time().size(); i++) {
-            if (targetDate != null && !hourly.time().get(i).startsWith(targetDate.toString())) {
+            String t = hourly.time().get(i);
+            if (t.isBlank() || t.length() < 13) {
+                continue; // 畸形时刻（缺 HH:mm）跳过，不让整日天气降级
+            }
+            if (targetDate != null && !t.startsWith(targetDate.toString())) {
                 continue;
             }
-            LocalTime hour = LocalTime.parse(hourly.time().get(i).substring(11));
+            LocalTime hour = LocalTime.parse(t.substring(11));
             if (hour.getHour() < WINDOW_START_HOUR || hour.getHour() >= WINDOW_END_HOUR) {
                 continue;
             }
