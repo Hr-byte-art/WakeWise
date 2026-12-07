@@ -122,4 +122,33 @@ public class MorningWeatherAggregatorTest {
         WeatherRisk risk = MorningWeatherAggregator.toRisk(null);
         assertThat(risk.available()).isFalse();
     }
+
+    @Test
+    public void datedAggregateIgnoresPreviousDayHours() {
+        // 48 小时数据：昨日 07:00 的 99℃ 与今日 06:00 的 3℃ 混在一次响应中
+        OpenMeteoClient.HourlyForecast hourly = forecast(
+                List.of("2026-12-31T07:00", "2027-01-01T06:00"),
+                List.of(99.0, 3.0),
+                List.of(100, 20), List.of(9.9, 0.1), List.of(95, 2));
+        Optional<MorningWeatherAggregator.Snapshot> snap =
+                MorningWeatherAggregator.aggregate(hourly, java.time.LocalDate.of(2027, 1, 1));
+        assertThat(snap).isPresent();
+        assertThat(snap.get().temperatureC()).isEqualTo(3.0);
+        assertThat(snap.get().weatherCode()).isEqualTo(2);
+    }
+
+    @Test
+    public void previousDayMeanIgnoresTodayAndWindowEdges() {
+        OpenMeteoClient.HourlyForecast hourly = forecast(
+                List.of("2026-12-31T04:00", "2026-12-31T05:00", "2026-12-31T09:00",
+                        "2026-12-31T10:00", "2027-01-01T05:00"),
+                List.of(0.0, 2.0, 4.0, 99.0, -99.0),
+                List.of(0, 0, 0, 0, 0), List.of(0.0, 0.0, 0.0, 0.0, 0.0), List.of(1, 1, 1, 1, 1));
+        // 只取 12-31 的 05/09 两点（体感缺省=气温，均值 3.0）；跨年边界正确
+        assertThat(MorningWeatherAggregator.previousDayApparentMean(hourly, java.time.LocalDate.of(2027, 1, 1)))
+                .contains(3.0);
+        // 数据里没有 12-30 → 14:00 那天，返回 empty
+        assertThat(MorningWeatherAggregator.previousDayApparentMean(hourly, java.time.LocalDate.of(2026, 12, 31)))
+                .isEmpty();
+    }
 }

@@ -48,8 +48,8 @@ public class WidgetContentTest {
         OutfitWidgetProvider.WidgetContent content = content(weather(4, 1, 20, 42, 0, 0));
 
         assertThat(content.label).contains("12月1日").contains("穿搭");
-        assertThat(content.title).contains("寒冷");
-        assertThat(content.detail).contains("羽绒服");
+        assertThat(content.title).contains("冷");
+        assertThat(content.detail).contains("厚外套");
         // 第二条提示优先展示风力（阵风 42 km/h → 5 级）
         assertThat(content.detail).contains("风力 5 级");
         assertThat(content.footer).contains("明早 4°C").contains("体感 1°C").contains("风力 5 级");
@@ -64,7 +64,7 @@ public class WidgetContentTest {
     @Test
     public void calmMildDayOmitsWindFooter() throws Exception {
         OutfitWidgetProvider.WidgetContent content = content(weather(22, 22, 8, 10, 0, 0));
-        assertThat(content.title).contains("单层");
+        assertThat(content.title).contains("舒适");
         // 风力 1 级 < 2：footer 不含风力
         assertThat(content.footer).doesNotContain("风力");
     }

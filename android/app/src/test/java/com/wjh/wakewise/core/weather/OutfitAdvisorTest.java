@@ -32,23 +32,96 @@ public class OutfitAdvisorTest {
 
     @Test
     public void clothingTiersFollowApparentTemperature() {
-        // 体感优先于气温：气温 20 但体感 5 → 寒冷档（羽绒服）
+        // 体感优先于气温：气温 20 但体感 5 → "冷"档（[0,8)，羽绒服）
         OutfitAdvisor.Result cold = OutfitAdvisor.advise(weather(20, 5, 0, 0, 0, 0));
-        assertThat(cold.title()).contains("寒冷");
-        assertThat(texts(cold).get(0)).contains("羽绒服");
+        assertThat(cold.title()).contains("冷");
+        assertThat(texts(cold).get(0)).contains("厚外套");
 
+        // 12℃ → "较冷"（[8,14)，夹克/风衣）
         OutfitAdvisor.Result cool = OutfitAdvisor.advise(weather(12, 12, 0, 0, 0, 0));
-        assertThat(cool.title()).contains("微凉");
+        assertThat(cool.title()).contains("较冷");
 
+        // 15℃ → "较舒适"（[14,19)，薄外套）
         OutfitAdvisor.Result mildCool = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0));
-        assertThat(mildCool.title()).contains("薄外套");
+        assertThat(mildCool.title()).contains("较舒适");
 
+        // 22℃ → "舒适"（[19,24)，单层）
         OutfitAdvisor.Result mild = OutfitAdvisor.advise(weather(22, 22, 0, 0, 0, 0));
-        assertThat(mild.title()).contains("单层");
+        assertThat(mild.title()).contains("舒适");
 
+        // 34℃ → "炎热"
         OutfitAdvisor.Result hot = OutfitAdvisor.advise(weather(32, 34, 0, 0, 0, 0));
         assertThat(hot.title()).contains("炎热");
         assertThat(texts(hot)).anyMatch(t -> t.contains("防晒"));
+    }
+
+    @Test
+    public void officialEightTierBoundaries() {
+        // 边界：29/24/19/14/8/0/-5 应落到"更高一级"
+        assertThat(OutfitAdvisor.advise(weather(29, 29, 0, 0, 0, 0)).title()).contains("炎热");
+        assertThat(OutfitAdvisor.advise(weather(24, 24, 0, 0, 0, 0)).title()).contains("热");
+        assertThat(OutfitAdvisor.advise(weather(19, 19, 0, 0, 0, 0)).title()).contains("舒适");
+        assertThat(OutfitAdvisor.advise(weather(14, 14, 0, 0, 0, 0)).title()).contains("较舒适");
+        assertThat(OutfitAdvisor.advise(weather(8, 8, 0, 0, 0, 0)).title()).contains("较冷");
+        assertThat(OutfitAdvisor.advise(weather(0, 0, 0, 0, 0, 0)).title()).contains("冷");
+        assertThat(OutfitAdvisor.advise(weather(-5, -5, 0, 0, 0, 0)).title()).contains("寒冷");
+        assertThat(OutfitAdvisor.advise(weather(-6, -6, 0, 0, 0, 0)).title()).contains("严寒");
+    }
+
+    @Test
+    public void comparesWithYesterdayBeyondTwoDegrees() {
+        // 今天体感 12，昨天 16 → 冷 4℃
+        OutfitAdvisor.Result colder = OutfitAdvisor.advise(weather(15, 12, 0, 0, 0, 0), 16.0);
+        assertThat(texts(colder)).anyMatch(t -> t.contains("比昨天冷 4℃"));
+
+        // 今天体感 12，昨天 10 → 暖 2℃（阈值含等号）
+        OutfitAdvisor.Result warmer = OutfitAdvisor.advise(weather(15, 12, 0, 0, 0, 0), 10.0);
+        assertThat(texts(warmer)).anyMatch(t -> t.contains("比昨天暖 2℃"));
+
+        // 差 1℃ 不提示
+        OutfitAdvisor.Result none = OutfitAdvisor.advise(weather(15, 12, 0, 0, 0, 0), 13.0);
+        assertThat(texts(none)).noneMatch(t -> t.contains("比昨天"));
+
+        // 无历史：不提示且不崩
+        assertThat(texts(OutfitAdvisor.advise(weather(15, 12, 0, 0, 0, 0), null)))
+                .noneMatch(t -> t.contains("比昨天"));
+    }
+
+    @Test
+    public void unavailableWeatherWithHistoryStillUnavailable() {
+        assertThat(OutfitAdvisor.advise(WeatherRisk.unavailable(), 15.0).available()).isFalse();
+        assertThat(OutfitAdvisor.advise(null, 15.0).available()).isFalse();
+    }
+
+    @Test
+    public void summaryIsACompleteOutfitLine() {
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0));
+        assertThat(r.summary()).contains(" · ").contains("裤").contains("鞋");
+        assertThat(r.summary().split(" · ")).hasSize(3);
+
+        // 每档都应是三段成套（上装 · 下装 · 鞋）
+        assertThat(OutfitAdvisor.advise(weather(33, 33, 0, 0, 0, 0)).summary().split(" · ")).hasSize(3);
+        assertThat(OutfitAdvisor.advise(weather(-8, -8, 0, 0, 0, 0)).summary().split(" · ")).hasSize(3);
+    }
+
+    @Test
+    public void coldTierEmitsLayeredAdviceAfterRain() {
+        // 3℃ 属"冷·厚外套"，应有贴身层 + 外层（可能还有中间层）
+        OutfitAdvisor.Result cold = OutfitAdvisor.advise(weather(3, 3, 0, 0, 0, 0));
+        List<String> layers = cold.items().stream()
+                .filter(a -> OutfitAdvisor.KIND_LAYER.equals(a.kind()))
+                .map(OutfitAdvisor.Advice::text).toList();
+        assertThat(layers).anyMatch(t -> t.contains("贴身层"))
+                .anyMatch(t -> t.contains("外层"));
+
+        // 分层项必须排在降水之后，保证小组件"第一条非衣着项"仍是风力/降水
+        List<String> kinds = cold.items().stream().map(OutfitAdvisor.Advice::kind).toList();
+        assertThat(kinds.indexOf(OutfitAdvisor.KIND_LAYER))
+                .isGreaterThan(kinds.lastIndexOf(OutfitAdvisor.KIND_RAIN));
+
+        // 炎热档无分层
+        OutfitAdvisor.Result hot = OutfitAdvisor.advise(weather(33, 33, 0, 0, 0, 0));
+        assertThat(hot.items()).noneMatch(a -> OutfitAdvisor.KIND_LAYER.equals(a.kind()));
     }
 
     @Test

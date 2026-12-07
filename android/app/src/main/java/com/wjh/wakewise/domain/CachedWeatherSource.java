@@ -42,11 +42,45 @@ public class CachedWeatherSource implements OfflineDecisionOrchestrator.WeatherS
         this.client = client;
     }
 
+    /**
+     * 纯装配：48 小时响应 → 今日快照（按 targetDate 过滤，昨日时段不混入）。
+     * 抽成静态方法便于单测钉住"live 路径必须按日期过滤"这条不变式。
+     */
+    static java.util.Optional<MorningWeatherAggregator.Snapshot> assembleSnapshot(
+            OpenMeteoClient.HourlyForecast forecast, java.time.LocalDate targetDate) {
+        return MorningWeatherAggregator.aggregate(forecast, targetDate);
+    }
+
+    /**
+     * 纯装配：昨日晨间体感均值。任何异常（缺测/畸形时刻/向量长度不一致）静默返回 empty，
+     * 绝不能因这个可选增强而让今日天气被判为不可用。
+     */
+    static java.util.Optional<Double> assemblePreviousApparent(
+            OpenMeteoClient.HourlyForecast forecast, java.time.LocalDate targetDate) {
+        try {
+            return MorningWeatherAggregator.previousDayApparentMean(forecast, targetDate);
+        } catch (Exception e) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    /** 今日风险 + 昨日晨间体感均值（供穿搭"与昨天对比"；无历史为 null）。 */
+    public record DayRisk(WeatherRisk risk, Double previousApparentC) {
+    }
+
     @Override
     public WeatherRisk morningRisk(UserProfile user, LocalDate targetDate, ZoneId zone) {
+        return morningRiskWithHistory(user, targetDate, zone).risk();
+    }
+
+    /**
+     * 带历史的装配：缓存命中无法回溯昨日（快照只存今日），previousApparentC 为 null；
+     * 未命中时一次请求（48 小时）同时装配今日快照与昨日均值。任何失败 → unavailable + null。
+     */
+    public DayRisk morningRiskWithHistory(UserProfile user, LocalDate targetDate, ZoneId zone) {
         String city = user.getCity();
         if (city == null || city.isBlank()) {
-            return WeatherRisk.unavailable();
+            return new DayRisk(WeatherRisk.unavailable(), null);
         }
         Instant windowStart = targetDate.atTime(WINDOW_START_HOUR, 0).atZone(zone).toInstant();
         long now = System.currentTimeMillis();
@@ -54,21 +88,21 @@ public class CachedWeatherSource implements OfflineDecisionOrchestrator.WeatherS
             WeatherSnapshotEntity cached = db.weatherSnapshotDao()
                     .findFresh(city, windowStart.toEpochMilli(), now);
             if (cached != null) {
-                return CoreMappers.toWeatherRisk(cached);
+                return new DayRisk(CoreMappers.toWeatherRisk(cached), null);
             }
             Optional<OpenMeteoClient.GeoLocation> geo = client.geocode(city);
             if (geo.isEmpty()) {
-                return WeatherRisk.unavailable();
+                return new DayRisk(WeatherRisk.unavailable(), null);
             }
             Optional<OpenMeteoClient.HourlyForecast> forecast =
                     client.forecast(geo.get().latitude(), geo.get().longitude(), targetDate);
             if (forecast.isEmpty()) {
-                return WeatherRisk.unavailable();
+                return new DayRisk(WeatherRisk.unavailable(), null);
             }
             Optional<MorningWeatherAggregator.Snapshot> snapshot =
-                    MorningWeatherAggregator.aggregate(forecast.get());
+                    assembleSnapshot(forecast.get(), targetDate);
             if (snapshot.isEmpty()) {
-                return WeatherRisk.unavailable();
+                return new DayRisk(WeatherRisk.unavailable(), null);
             }
             WeatherSnapshotEntity entity = new WeatherSnapshotEntity();
             entity.id = com.wjh.wakewise.core.common.Ids.newId();
@@ -88,9 +122,11 @@ public class CachedWeatherSource implements OfflineDecisionOrchestrator.WeatherS
             entity.expiresAt = now + CACHE_TTL.toMillis();
             entity.createdAt = now;
             db.weatherSnapshotDao().insert(entity);
-            return MorningWeatherAggregator.toRisk(snapshot.get());
+            // 昨日均值是可选的增强项：即便计算出错，今日风险也已成功装配，不能因此降级
+            Double previous = assemblePreviousApparent(forecast.get(), targetDate).orElse(null);
+            return new DayRisk(MorningWeatherAggregator.toRisk(snapshot.get()), previous);
         } catch (Exception e) {
-            return WeatherRisk.unavailable();
+            return new DayRisk(WeatherRisk.unavailable(), null);
         }
     }
 }

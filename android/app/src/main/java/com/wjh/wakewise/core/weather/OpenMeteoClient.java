@@ -137,7 +137,9 @@ public class OpenMeteoClient {
                             + "weather_code,apparent_temperature,wind_speed_10m,wind_gusts_10m,"
                             + "uv_index,relative_humidity_2m")
                     .addQueryParameter("timezone", "auto")
-                    .addQueryParameter("start_date", date.toString())
+                    // 前移一天：一次响应拿昨日+今日 48 小时，供"与昨天对比"用（不加 past_days，
+                    // 避免与 start_date 同日参数互相覆盖）
+                    .addQueryParameter("start_date", date.minusDays(1).toString())
                     .addQueryParameter("end_date", date.toString())
                     .build();
             JsonElement root = execute(url);
