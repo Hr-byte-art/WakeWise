@@ -115,38 +115,38 @@ public final class OutfitAdvisor {
 
     private static Clothing clothingFor(double feels) {
         if (feels >= 29) {
-            return new Clothing("炎热 · 清凉", "短袖短裤 + 防晒",
+            return new Clothing("炎热 · 清凉", "短袖 · 短裤 · 凉鞋",
                     "炎热（体感 " + fmt(feels) + "℃）：短袖短裤，注意防晒，多补充水分", List.of());
         }
         if (feels >= 24) {
-            return new Clothing("热 · 短袖", "短袖 + 薄长裤/裙",
+            return new Clothing("热 · 短袖", "短袖 · 薄长裤/裙 · 运动鞋",
                     "热（体感 " + fmt(feels) + "℃）：短袖 T 恤 + 薄长裤或裙装，选透气面料", List.of());
         }
         if (feels >= 19) {
-            return new Clothing("舒适 · 单层", "长袖或衬衫即可",
+            return new Clothing("舒适 · 单层", "长袖/衬衫 · 长裤 · 休闲鞋",
                     "舒适（体感 " + fmt(feels) + "℃）：长袖单层即可，室内外都合适", List.of());
         }
         if (feels >= 14) {
-            return new Clothing("较舒适 · 薄外套", "薄外套 + 长袖",
+            return new Clothing("较舒适 · 薄外套", "薄外套 + 长袖 · 长裤 · 运动鞋",
                     "较舒适（体感 " + fmt(feels) + "℃）：薄外套 + 长袖上衣，可随身带一件",
                     List.of("贴身层：长袖 T 恤", "外层：薄外套或开衫"));
         }
         if (feels >= 8) {
-            return new Clothing("较冷 · 外套", "夹克/风衣 + 薄毛衣",
+            return new Clothing("较冷 · 外套", "夹克/风衣 + 薄毛衣 · 长裤 · 休闲鞋",
                     "较冷（体感 " + fmt(feels) + "℃）：夹克或风衣 + 薄毛衣，注意脖子和手腕保暖",
                     List.of("贴身层：长袖打底", "中间层：薄毛衣或针织衫", "外层：夹克或风衣"));
         }
         if (feels >= 0) {
-            return new Clothing("冷 · 厚外套", "厚外套或大衣 + 毛衣",
+            return new Clothing("冷 · 厚外套", "厚外套 + 毛衣 · 长裤 · 靴子",
                     "冷（体感 " + fmt(feels) + "℃）：厚外套或大衣 + 毛衣 + 长裤，注意颈部和手部保暖",
                     List.of("贴身层：长袖打底", "中间层：毛衣或卫衣", "外层：大衣或厚外套"));
         }
         if (feels >= -5) {
-            return new Clothing("寒冷 · 羽绒", "羽绒服 + 毛衣",
+            return new Clothing("寒冷 · 羽绒", "羽绒服 + 毛衣 · 加绒裤 · 保暖靴",
                     "寒冷（体感 " + fmt(feels) + "℃）：羽绒服 + 毛衣 + 加绒裤，戴好围巾手套",
                     List.of("贴身层：保暖内衣", "中间层：厚毛衣", "外层：羽绒服"));
         }
-        return new Clothing("严寒 · 重保暖", "羽绒服 + 厚毛衣 + 围巾手套",
+        return new Clothing("严寒 · 重保暖", "羽绒服 + 厚毛衣 · 加绒裤 · 保暖靴",
                 "严寒（体感 " + fmt(feels) + "℃）：羽绒服 + 厚毛衣 + 加绒裤，围巾手套帽子齐全",
                 List.of("贴身层：保暖内衣 + 加绒内胆", "中间层：厚毛衣", "外层：厚羽绒服 + 围巾手套"));
     }

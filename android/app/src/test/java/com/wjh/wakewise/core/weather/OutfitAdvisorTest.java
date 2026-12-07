@@ -69,6 +69,17 @@ public class OutfitAdvisorTest {
     }
 
     @Test
+    public void summaryIsACompleteOutfitLine() {
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0));
+        assertThat(r.summary()).contains(" · ").contains("裤").contains("鞋");
+        assertThat(r.summary().split(" · ")).hasSize(3);
+
+        // 每档都应是三段成套（上装 · 下装 · 鞋）
+        assertThat(OutfitAdvisor.advise(weather(33, 33, 0, 0, 0, 0)).summary().split(" · ")).hasSize(3);
+        assertThat(OutfitAdvisor.advise(weather(-8, -8, 0, 0, 0, 0)).summary().split(" · ")).hasSize(3);
+    }
+
+    @Test
     public void coldTierEmitsLayeredAdviceAfterRain() {
         // 3℃ 属"冷·厚外套"，应有贴身层 + 外层（可能还有中间层）
         OutfitAdvisor.Result cold = OutfitAdvisor.advise(weather(3, 3, 0, 0, 0, 0));
