@@ -59,7 +59,7 @@ public class PlanSyncWorker extends Worker {
         try {
             // 先清理死计划：陈旧 DISPATCHING 会被 rearmPendingPlans 当待布防处理
             //（过去时刻 → setExact 立即触发），必须在布防之前作废
-            expireStalePlans(context);
+            applyAllScheduling(context);
             scheduleFixedAlarms(context);
             rearmPendingPlans(context);
             scheduleBaselineFallback(context);
@@ -69,8 +69,20 @@ public class PlanSyncWorker extends Worker {
         }
     }
 
+    /**
+     * 全量重排入口（夜间评估后也必须调用——否则新 PROPOSED 计划的基线兜底
+     * 永远不会替换旧布防，用户看到的新计划时间与实际响铃时间不一致）。
+     * 顺序：清死计划 → WAKE_AT 固定 → DISPATCHING 补布防 → PROPOSED 基线兜底。
+     */
+    static void applyAllScheduling(Context context) {
+        expireStalePlans(context);
+        scheduleFixedAlarms(context);
+        rearmPendingPlans(context);
+        scheduleBaselineFallback(context);
+    }
+
     /** 目标时刻已过的活跃计划 → SUPERSEDED，并移除其缓存布防行。 */
-    private void expireStalePlans(Context context) {
+    static void expireStalePlans(Context context) {
         Wiring wiring = Wiring.get(context);
         LocalAlarmStore store = LocalAlarmStore.get(context);
         long now = System.currentTimeMillis();
@@ -89,7 +101,7 @@ public class PlanSyncWorker extends Worker {
     }
 
     /** WAKE_AT 固定闹钟本地调度（不依赖服务端计划）。 */
-    private void scheduleFixedAlarms(Context context) {
+    static void scheduleFixedAlarms(Context context) {
         LocalAlarmStore store = LocalAlarmStore.get(context);
         for (AlarmEntity entity : store.alarmDao().listAll()) {
             if (!entity.enabled || !"WAKE_AT".equals(entity.targetType) || entity.baselineTime == null) {
@@ -123,7 +135,7 @@ public class PlanSyncWorker extends Worker {
      * 用真实 planId（响铃/关闭事件正常落到该计划，贪睡查找天然工作）；
      * 用户确认后 rearmPendingPlans 下轮用推荐时间替换本兜底行。
      */
-    private void scheduleBaselineFallback(Context context) {
+    static void scheduleBaselineFallback(Context context) {
         Wiring wiring = Wiring.get(context);
         LocalAlarmStore store = LocalAlarmStore.get(context);
         for (AlarmEntity entity : store.alarmDao().listAll()) {
@@ -197,7 +209,7 @@ public class PlanSyncWorker extends Worker {
     }
 
     /** DISPATCHING 计划兜底补布防（幂等：时刻一致也重排一次自愈，理由同 scheduleFixedAlarms）。 */
-    private void rearmPendingPlans(Context context) {
+    static void rearmPendingPlans(Context context) {
         Wiring wiring = Wiring.get(context);
         LocalAlarmStore store = LocalAlarmStore.get(context);
         for (OfflineDecisionOrchestrator.PlanRow row : wiring.pending()) {

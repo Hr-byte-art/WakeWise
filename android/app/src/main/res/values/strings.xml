@@ -210,6 +210,10 @@
     <string name="me_row_home_title">常驻地址（家）</string>
     <string name="me_row_home_sub">真实通勤时间的出发点</string>
     <string name="me_row_settings_title">外部服务与凭据</string>
+    <string name="me_row_exact_alarm_title">后台运行权限</string>
+    <string name="me_row_exact_alarm_sub_on">已开启 · 息屏也能准点响</string>
+    <string name="me_row_exact_alarm_sub_off">未开启 · 息屏时可能被推迟到亮屏才响，点此开启</string>
+    <string name="me_exact_alarm_toast">请在系统弹窗里允许后台运行，返回后生效</string>
     <string name="me_row_settings_sub">自带高德 key / LLM（可选）</string>
     <string name="me_row_recompute_title">立即重算明早计划</string>
     <string name="me_row_recompute_sub">改了闹钟设置后不用等夜间自动评估</string>

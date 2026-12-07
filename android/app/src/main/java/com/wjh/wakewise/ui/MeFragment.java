@@ -70,7 +70,55 @@ public class MeFragment extends Fragment {
             }
         });
         binding.btnRecompute.setOnClickListener(v -> recomputeNow());
+        binding.btnExactAlarm.setOnClickListener(v -> openExactAlarmSettings());
+        renderExactAlarmState();
         return binding.getRoot();
+    }
+
+    /**
+     * 后台运行权限（电池优化白名单）状态回显：精确闹钟权限 Manifest 已声明
+     * USE_EXACT_ALARM（恒 available），真机事故的真正原因是 ColorOS 深睡时
+     * 把第三方闹钟扣到亮屏才投递（布防 08:23 → 亮屏 08:46 后 12 秒才响，两次复现）。
+     */
+    private void renderExactAlarmState() {
+        if (binding == null) {
+            return;
+        }
+        boolean ignored = ((android.os.PowerManager) requireContext()
+                .getSystemService(android.content.Context.POWER_SERVICE))
+                .isIgnoringBatteryOptimizations(requireContext().getPackageName());
+        binding.txtExactAlarmValue.setText(ignored
+                ? R.string.me_row_exact_alarm_sub_on
+                : R.string.me_row_exact_alarm_sub_off);
+    }
+
+    /** 申请电池优化白名单（系统弹窗；厂商 ROM 可能只跳应用详情页手动设置）。 */
+    private void openExactAlarmSettings() {
+        android.os.PowerManager pm = (android.os.PowerManager) requireContext()
+                .getSystemService(android.content.Context.POWER_SERVICE);
+        if (pm.isIgnoringBatteryOptimizations(requireContext().getPackageName())) {
+            android.widget.Toast.makeText(requireContext(),
+                    R.string.me_row_exact_alarm_sub_on, android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            @SuppressWarnings("BatteryLife")
+            android.content.Intent intent = new android.content.Intent(
+                    android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    android.net.Uri.parse("package:" + requireContext().getPackageName()));
+            startActivity(intent);
+        } catch (Exception e) {
+            // 部分 OEM 不允许直跳：回落应用详情页让用户手动开"允许后台运行/无限制"
+            try {
+                startActivity(new android.content.Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:" + requireContext().getPackageName())));
+            } catch (Exception ignored) {
+                // 入口不可达时静默
+            }
+        }
+        android.widget.Toast.makeText(requireContext(),
+                R.string.me_exact_alarm_toast, android.widget.Toast.LENGTH_LONG).show();
     }
 
     /**
@@ -115,6 +163,8 @@ public class MeFragment extends Fragment {
     public void onResume() {
         super.onResume();
         load();
+        // 从系统设置返回时刷新权限状态
+        renderExactAlarmState();
     }
 
     private void load() {

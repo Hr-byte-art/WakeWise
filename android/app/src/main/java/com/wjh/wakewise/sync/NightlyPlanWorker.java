@@ -106,6 +106,9 @@ public class NightlyPlanWorker extends Worker {
             for (OfflineDecisionOrchestrator.PlanRow pending : wiring.pending()) {
                 armPlanRow(context, pending);
             }
+            // 评估产生的新 PROPOSED 计划必须当场重排兜底布防：否则夜间新计划的
+            // 基线时刻不会替换旧布防（真机事故：显示新计划 08:06，实际响旧布防 08:23）
+            PlanSyncWorker.applyAllScheduling(context);
             // 评估过程可能刚刷新过天气快照，顺带更新桌面组件（无组件时为空操作）
             com.wjh.wakewise.widget.OutfitWidgetProvider.requestUpdate(context, false);
             return Result.success();
