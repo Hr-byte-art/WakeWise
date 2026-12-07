@@ -99,37 +99,44 @@ public final class OutfitAdvisor {
         return new Result(clothing.title, clothing.summary, items);
     }
 
-    /** 体感温度分档（阈值对齐常见穿衣指南；每档含一句话摘要与完整建议）。 */
+    /**
+     * 体感温度分档：8 档对齐《穿衣气象指数》/和风天气穿衣指数的等级词
+     * （炎热/热/舒适/较舒适/较冷/冷/寒冷/严寒），每档含标题、一句话摘要与完整建议。
+     */
     private record Clothing(String title, String summary, String text) {
     }
 
     private static Clothing clothingFor(double feels) {
-        if (feels < 0) {
-            return new Clothing("严寒 · 重保暖", "羽绒服 + 厚毛衣 + 围巾手套",
-                    "严寒（体感 " + fmt(feels) + "℃）：羽绒服 + 厚毛衣 + 加绒裤，围巾手套帽子齐全");
+        if (feels >= 29) {
+            return new Clothing("炎热 · 清凉", "短袖短裤 + 防晒",
+                    "炎热（体感 " + fmt(feels) + "℃）：短袖短裤，注意防晒，多补充水分");
         }
-        if (feels < 8) {
-            return new Clothing("寒冷 · 羽绒", "羽绒服或厚大衣 + 毛衣",
-                    "寒冷（体感 " + fmt(feels) + "℃）：羽绒服或厚大衣 + 毛衣 + 长裤，注意颈部和手部保暖");
+        if (feels >= 24) {
+            return new Clothing("热 · 短袖", "短袖 + 薄长裤/裙",
+                    "热（体感 " + fmt(feels) + "℃）：短袖 T 恤 + 薄长裤或裙装，选透气面料");
         }
-        if (feels < 14) {
-            return new Clothing("微凉 · 外套", "厚外套 + 长袖内搭",
-                    "微凉（体感 " + fmt(feels) + "℃）：厚外套或风衣 + 长袖内搭，早晚温差大");
-        }
-        if (feels < 19) {
-            return new Clothing("舒适 · 薄外套", "薄外套 + 长袖",
-                    "舒适偏凉（体感 " + fmt(feels) + "℃）：薄外套 + 长袖上衣，可随身带一件");
-        }
-        if (feels < 24) {
+        if (feels >= 19) {
             return new Clothing("舒适 · 单层", "长袖或衬衫即可",
                     "舒适（体感 " + fmt(feels) + "℃）：长袖单层即可，室内外都合适");
         }
-        if (feels < 29) {
-            return new Clothing("偏热 · 短袖", "短袖 + 薄长裤",
-                    "偏热（体感 " + fmt(feels) + "℃）：短袖 T 恤 + 薄长裤或裙装，选透气面料");
+        if (feels >= 14) {
+            return new Clothing("较舒适 · 薄外套", "薄外套 + 长袖",
+                    "较舒适（体感 " + fmt(feels) + "℃）：薄外套 + 长袖上衣，可随身带一件");
         }
-        return new Clothing("炎热 · 清凉", "短袖短裤 + 防晒",
-                "炎热（体感 " + fmt(feels) + "℃）：短袖短裤，注意防晒，多补充水分");
+        if (feels >= 8) {
+            return new Clothing("较冷 · 外套", "夹克/风衣 + 薄毛衣",
+                    "较冷（体感 " + fmt(feels) + "℃）：夹克或风衣 + 薄毛衣，注意脖子和手腕保暖");
+        }
+        if (feels >= 0) {
+            return new Clothing("冷 · 厚外套", "厚外套或大衣 + 毛衣",
+                    "冷（体感 " + fmt(feels) + "℃）：厚外套或大衣 + 毛衣 + 长裤，注意颈部和手部保暖");
+        }
+        if (feels >= -5) {
+            return new Clothing("寒冷 · 羽绒", "羽绒服 + 毛衣",
+                    "寒冷（体感 " + fmt(feels) + "℃）：羽绒服 + 毛衣 + 加绒裤，戴好围巾手套");
+        }
+        return new Clothing("严寒 · 重保暖", "羽绒服 + 厚毛衣 + 围巾手套",
+                "严寒（体感 " + fmt(feels) + "℃）：羽绒服 + 厚毛衣 + 加绒裤，围巾手套帽子齐全");
     }
 
     private static String fmt(double value) {

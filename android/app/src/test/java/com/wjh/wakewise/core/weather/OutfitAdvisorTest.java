@@ -32,23 +32,40 @@ public class OutfitAdvisorTest {
 
     @Test
     public void clothingTiersFollowApparentTemperature() {
-        // 体感优先于气温：气温 20 但体感 5 → 寒冷档（羽绒服）
+        // 体感优先于气温：气温 20 但体感 5 → "冷"档（[0,8)，羽绒服）
         OutfitAdvisor.Result cold = OutfitAdvisor.advise(weather(20, 5, 0, 0, 0, 0));
-        assertThat(cold.title()).contains("寒冷");
-        assertThat(texts(cold).get(0)).contains("羽绒服");
+        assertThat(cold.title()).contains("冷");
+        assertThat(texts(cold).get(0)).contains("厚外套");
 
+        // 12℃ → "较冷"（[8,14)，夹克/风衣）
         OutfitAdvisor.Result cool = OutfitAdvisor.advise(weather(12, 12, 0, 0, 0, 0));
-        assertThat(cool.title()).contains("微凉");
+        assertThat(cool.title()).contains("较冷");
 
+        // 15℃ → "较舒适"（[14,19)，薄外套）
         OutfitAdvisor.Result mildCool = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0));
-        assertThat(mildCool.title()).contains("薄外套");
+        assertThat(mildCool.title()).contains("较舒适");
 
+        // 22℃ → "舒适"（[19,24)，单层）
         OutfitAdvisor.Result mild = OutfitAdvisor.advise(weather(22, 22, 0, 0, 0, 0));
-        assertThat(mild.title()).contains("单层");
+        assertThat(mild.title()).contains("舒适");
 
+        // 34℃ → "炎热"
         OutfitAdvisor.Result hot = OutfitAdvisor.advise(weather(32, 34, 0, 0, 0, 0));
         assertThat(hot.title()).contains("炎热");
         assertThat(texts(hot)).anyMatch(t -> t.contains("防晒"));
+    }
+
+    @Test
+    public void officialEightTierBoundaries() {
+        // 边界：29/24/19/14/8/0/-5 应落到"更高一级"
+        assertThat(OutfitAdvisor.advise(weather(29, 29, 0, 0, 0, 0)).title()).contains("炎热");
+        assertThat(OutfitAdvisor.advise(weather(24, 24, 0, 0, 0, 0)).title()).contains("热");
+        assertThat(OutfitAdvisor.advise(weather(19, 19, 0, 0, 0, 0)).title()).contains("舒适");
+        assertThat(OutfitAdvisor.advise(weather(14, 14, 0, 0, 0, 0)).title()).contains("较舒适");
+        assertThat(OutfitAdvisor.advise(weather(8, 8, 0, 0, 0, 0)).title()).contains("较冷");
+        assertThat(OutfitAdvisor.advise(weather(0, 0, 0, 0, 0, 0)).title()).contains("冷");
+        assertThat(OutfitAdvisor.advise(weather(-5, -5, 0, 0, 0, 0)).title()).contains("寒冷");
+        assertThat(OutfitAdvisor.advise(weather(-6, -6, 0, 0, 0, 0)).title()).contains("严寒");
     }
 
     @Test
