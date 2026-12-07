@@ -157,7 +157,15 @@ public class AlarmRingActivity extends AppCompatActivity {
             } else {
                 reason = getString(R.string.ring_brief_late, plan.deltaMinutes);
             }
-            String why = plan.explanation == null ? "" : trimTo(plan.explanation, 20);
+            // 优先用用户视角的真实原因（"🌧 有较强降水"），比 LLM 解释更短更准；
+            // 无原因时才回落 LLM 解释（增强链路，缺失不影响闹钟）
+            String why = "";
+            if (brief.reasons != null && !brief.reasons.isEmpty()) {
+                com.wjh.wakewise.core.decision.ReasonExplainer.Reason top = brief.reasons.get(0);
+                why = top.icon() + " " + top.title();
+            } else if (plan.explanation != null) {
+                why = trimTo(plan.explanation, 20);
+            }
             text.append(why.isEmpty() ? reason : reason + " · " + why);
         }
         if (brief.weather != null && brief.weather.summary != null) {
