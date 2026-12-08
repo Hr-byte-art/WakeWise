@@ -64,6 +64,9 @@ public class MeFragment extends Fragment {
         binding = FragmentMeBinding.inflate(inflater, container, false);
         binding.btnHomeAddress.setOnClickListener(v -> promptHomeAddress());
         binding.btnMainColor.setOnClickListener(v -> promptMainColor());
+        binding.btnOccasion.setOnClickListener(v -> promptOccasion());
+        binding.btnWardrobe.setOnClickListener(v ->
+                startActivity(new android.content.Intent(requireContext(), WardrobeActivity.class)));
         binding.btnCity.setOnClickListener(v -> promptCity());
         binding.btnSettings.setOnClickListener(v -> {
             if (getActivity() instanceof MainActivity main) {
@@ -212,8 +215,11 @@ public class MeFragment extends Fragment {
         String levelText = levels[level];
         int paren = levelText.indexOf('（');
         binding.txtAutomation.setText(paren > 0 ? levelText.substring(0, paren) : levelText);
-        binding.txtMainColorValue.setText(profile.getMainColor() == null || profile.getMainColor().isBlank()
-                ? getString(R.string.me_row_main_color_sub) : profile.getMainColor());
+        String mainColorShown = profile.getMainColor() == null ? null : profile.getMainColor().trim();
+        binding.txtMainColorValue.setText(mainColorShown == null || mainColorShown.isBlank()
+                        || !com.wjh.wakewise.core.weather.ColorHarmony.known(mainColorShown)
+                ? getString(R.string.me_row_main_color_sub) : mainColorShown);
+        binding.txtOccasionValue.setText(occasionLabel(profile.getOccasion()));
         currentHomeAddress = profile.getHomeAddress();
         binding.txtCityValue.setText(profile.getCity() == null || profile.getCity().isBlank()
                 ? getString(R.string.me_row_city_sub)
@@ -232,6 +238,62 @@ public class MeFragment extends Fragment {
         };
     }
 
+    /** 场合代码 → 展示名（未知/null 显示副标题占位）。 */
+    private String occasionLabel(String occasion) {
+        if ("COMMUTE".equals(occasion)) {
+            return getString(R.string.me_occasion_commute);
+        }
+        if ("SPORT".equals(occasion)) {
+            return getString(R.string.me_occasion_sport);
+        }
+        return getString(R.string.me_row_occasion_sub);
+    }
+
+    /** 场合偏好设置：单选对话框（通勤/日常/运动）；日常即清除场合（null）。 */
+    private void promptOccasion() {
+        String[] codes = {"COMMUTE", null, "SPORT"};
+        String[] labels = {
+                getString(R.string.me_occasion_commute),
+                getString(R.string.me_occasion_casual),
+                getString(R.string.me_occasion_sport)};
+        com.wjh.wakewise.core.model.UserProfile current =
+                Wiring.get(requireContext()).loadProfile(requireContext());
+        int checked = 1;
+        for (int i = 0; i < codes.length; i++) {
+            if (codes[i] != null && codes[i].equals(current.getOccasion())) {
+                checked = i;
+                break;
+            }
+        }
+        int[] selected = {checked};
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.me_occasion_dialog_title)
+                .setSingleChoiceItems(labels, checked, (d, which) -> selected[0] = which)
+                .setPositiveButton(R.string.confirm,
+                        (d, w) -> saveOccasion(codes[selected[0]]))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /** 场合落库：写回画像并刷新行文案（不触发重算，首页下次进入生效）。 */
+    private void saveOccasion(String occasion) {
+        Async.run(() -> {
+            Wiring wiring = Wiring.get(requireContext());
+            com.wjh.wakewise.core.model.UserProfile profile = wiring.loadProfile(requireContext());
+            profile.setOccasion(occasion);
+            wiring.saveProfile(requireContext(), profile);
+            Async.main(() -> {
+                if (binding == null) {
+                    return;
+                }
+                binding.txtOccasionValue.setText(occasionLabel(occasion));
+                Toast.makeText(requireContext(),
+                        getString(R.string.me_occasion_saved, occasionLabel(occasion)),
+                        Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
     /** 常穿主色设置：单选对话框（调色板 + 不设置）；保存后穿搭卡片多一行配色提示。 */
     private void promptMainColor() {
         java.util.List<String> colors =
@@ -243,7 +305,8 @@ public class MeFragment extends Fragment {
         labels[colors.size()] = getString(R.string.me_main_color_none);
         com.wjh.wakewise.core.model.UserProfile current =
                 Wiring.get(requireContext()).loadProfile(requireContext());
-        int checked = colors.indexOf(current.getMainColor());
+        int checked = colors.indexOf(current.getMainColor() == null
+                ? null : current.getMainColor().trim());
         if (checked < 0) {
             checked = colors.size(); // 未设置时预选「不设置」
         }

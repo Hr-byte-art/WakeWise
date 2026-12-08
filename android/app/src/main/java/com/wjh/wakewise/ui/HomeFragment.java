@@ -34,6 +34,9 @@ public class HomeFragment extends Fragment {
 
     private FragmentHomeBinding binding;
     private WakePlanDto currentPlan;
+    /** 最近一次渲染的穿搭签名/标题（「今天穿这套」按钮记录用）。 */
+    private String currentOutfitSignature;
+    private String currentOutfitTitle;
     /** 本进程生命周期内是否已拉过一次天气：预报更新粒度 5-10 分钟，
      *  App 冷启动拉一次足够，页面往返（onResume）只读缓存不打网络。 */
     private static boolean weatherFetchedThisSession = false;
@@ -45,7 +48,38 @@ public class HomeFragment extends Fragment {
         binding = FragmentHomeBinding.inflate(inflater, container, false);
         binding.btnConfirm.setOnClickListener(v -> act(true));
         binding.btnRevert.setOnClickListener(v -> act(false));
+        binding.btnOutfitWorn.setOnClickListener(v -> recordOutfitWorn());
         return binding.getRoot();
+    }
+
+    /** 记录「今天穿这套」：写入反馈表（公式沉淀数据源）；失败静默不打扰。 */
+    private void recordOutfitWorn() {
+        String signature = currentOutfitSignature;
+        String title = currentOutfitTitle;
+        if (signature == null) {
+            return;
+        }
+        com.wjh.wakewise.common.Async.run(() -> {
+            try {
+                com.wjh.wakewise.data.local.WardrobeEntities.OutfitFeedbackEntity e =
+                        new com.wjh.wakewise.data.local.WardrobeEntities.OutfitFeedbackEntity();
+                e.date = java.time.LocalDate.now().toString();
+                e.signature = signature;
+                e.title = title;
+                e.createdAt = System.currentTimeMillis();
+                com.wjh.wakewise.data.LocalAlarmStore.get(requireContext()).wardrobeDao()
+                        .insertFeedback(e);
+                com.wjh.wakewise.common.Async.main(() -> {
+                    if (getContext() != null) {
+                        android.widget.Toast.makeText(getContext(),
+                                com.wjh.wakewise.R.string.outfit_worn_recorded,
+                                android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } catch (Exception ignored) {
+                // 反馈是增强链路：失败不提示
+            }
+        });
     }
 
     @Override
@@ -210,6 +244,14 @@ public class HomeFragment extends Fragment {
                 binding.txtOutfitReasons.setText("为什么这样穿：" + context.outfitReasons);
             } else {
                 binding.txtOutfitReasons.setVisibility(View.GONE);
+            }
+            currentOutfitSignature = outfit.title() + "|" + outfit.summary();
+            currentOutfitTitle = outfit.title();
+            if (context.outfitFormula != null && !context.outfitFormula.isBlank()) {
+                binding.txtOutfitFormula.setVisibility(View.VISIBLE);
+                binding.txtOutfitFormula.setText("你的常穿公式：" + context.outfitFormula);
+            } else {
+                binding.txtOutfitFormula.setVisibility(View.GONE);
             }
         } else {
             binding.cardOutfit.setVisibility(View.GONE);

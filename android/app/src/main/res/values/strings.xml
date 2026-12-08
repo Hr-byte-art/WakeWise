@@ -222,6 +222,17 @@
     <string name="me_main_color_none">不设置</string>
     <string name="me_main_color_saved">已设为常穿主色：%1$s</string>
     <string name="me_main_color_cleared">已清除主色设置</string>
+    <string name="me_row_occasion_title">场合偏好</string>
+    <string name="me_row_occasion_sub">未设置时按日常穿搭</string>
+    <string name="me_occasion_dialog_title">选择常穿场合</string>
+    <string name="me_occasion_commute">通勤</string>
+    <string name="me_occasion_casual">日常</string>
+    <string name="me_occasion_sport">运动</string>
+    <string name="me_occasion_saved">已设为%s</string>
+    <string name="me_row_wardrobe_title">我的衣橱</string>
+    <string name="me_row_wardrobe_sub">手动录入单品，推荐优先从已有中挑</string>
+    <string name="outfit_worn_today">今天穿这套</string>
+    <string name="outfit_worn_recorded">已记录这套穿搭</string>
     <string name="me_row_settings_title">外部服务与凭据</string>
     <string name="me_row_exact_alarm_title">后台运行权限</string>
     <string name="me_row_exact_alarm_sub_on">已开启 · 息屏也能准点响</string>

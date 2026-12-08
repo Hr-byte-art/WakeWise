@@ -57,6 +57,28 @@ public final class OutfitAdvisor {
      * @param mainColor 用户常穿主色（调色板中文名）；null/空白/未知色跳过配色项。
      */
     public static Result advise(WeatherRisk weather, Double previousDayApparentC, String mainColor) {
+        return advise(weather, previousDayApparentC, mainColor, null);
+    }
+
+    /**
+     * @param occasion 场合代码：COMMUTE（通勤）/ SPORT（运动）；null/日常/未知按无场合处理。
+     */
+    public static Result advise(WeatherRisk weather, Double previousDayApparentC, String mainColor,
+                                String occasion) {
+        return advise(weather, previousDayApparentC, mainColor, occasion, List.of());
+    }
+
+    /** 衣橱单品（核心值对象）：category 为 TOP/BOTTOM/OUTER/SHOES/ACCESSORY，color 为调色板中文名。 */
+    public record OwnedItem(String category, String color) {
+    }
+
+    /**
+     * @param owned 衣橱单品（可空/空=无衣橱数据，行为与四参一致）：鞋子单品会具体化摘要鞋段，
+     *              与主色协调的已有单品会让配色建议落到实处，缺外套时给"缺一件"提示。
+     */
+    public static Result advise(WeatherRisk weather, Double previousDayApparentC, String mainColor,
+                                String occasion, List<OwnedItem> owned) {
+        List<OwnedItem> safeOwned = owned == null ? List.of() : owned;
         if (weather == null || !weather.available()) {
             return Result.unavailable();
         }
@@ -120,6 +142,20 @@ public final class OutfitAdvisor {
             items.add(new Advice(KIND_TIP, "有强天气预警，出门前再确认一次天气"));
         }
 
+        // 4.5 全天画像：昼夜温差（中午脱外套）与晚归降温（需快照全天字段，缺测跳过）
+        if (weather.hasDayProfile()) {
+            double swing = weather.dayMaxApparentC() - weather.dayMinApparentC();
+            if (swing >= 10 && !clothing.layers.isEmpty()) {
+                items.add(new Advice(KIND_TIP, String.format(Locale.US,
+                        "昼夜温差 %.0f℃（最高 %.0f℃），中午可脱外套", swing, weather.dayMaxApparentC())));
+            }
+            if (weather.eveningApparentC() <= weather.dayMaxApparentC() - 5
+                    && weather.eveningApparentC() < 19) {
+                items.add(new Advice(KIND_TIP, String.format(Locale.US,
+                        "晚间体感降到 %.0f℃，晚归记得带件外套", weather.eveningApparentC())));
+            }
+        }
+
         // 5. 与昨天对比（差 ≥2℃ 才提示；无历史静默跳过；放在最后不影响小组件取"第一条非衣着项"）
         if (previousDayApparentC != null) {
             double diff = feels - previousDayApparentC;
@@ -131,16 +167,71 @@ public final class OutfitAdvisor {
             }
         }
 
-        // 6. 主色配色（排在最后：小组件取"第一条非衣着项"不受影响；无主色静默跳过）
+        // 6. 主色配色（排在最后：小组件取"第一条非衣着项"不受影响；无主色静默跳过；
+        //    衣橱里有协调色单品时落到实处）
         if (mainColor != null && !mainColor.isBlank() && ColorHarmony.known(mainColor)) {
             java.util.List<String> matches = ColorHarmony.suggest(mainColor);
             if (!matches.isEmpty()) {
-                items.add(new Advice(KIND_COLOR,
-                        "「" + mainColor.trim() + "」可配：" + String.join("、", matches)));
+                OwnedItem ownedMatch = null;
+                for (OwnedItem item : safeOwned) {
+                    if (item != null && item.color() != null
+                            && matches.contains(item.color().trim())
+                            && ("BOTTOM".equals(item.category()) || "OUTER".equals(item.category())
+                            || "SHOES".equals(item.category()))) {
+                        ownedMatch = item;
+                        break;
+                    }
+                }
+                if (ownedMatch != null) {
+                    items.add(new Advice(KIND_COLOR,
+                            "你衣橱里的" + ownedMatch.color().trim() + "色" + categoryName(ownedMatch.category())
+                                    + "，和" + mainColor.trim() + "很搭"));
+                } else {
+                    items.add(new Advice(KIND_COLOR,
+                            "「" + mainColor.trim() + "」可配：" + String.join("、", matches)));
+                }
             }
         }
 
-        return new Result(clothing.title, clothing.summary, items);
+        // 场合调整：运动换鞋段+透气提示；通勤加仪表提示；其余（含未知）不改变建议
+        // 衣橱：有鞋单品先具体化鞋段（运动场合再覆盖），需要外套却没有外套单品时提示缺一件
+        String summary = clothing.summary;
+        OwnedItem ownedShoes = null;
+        boolean hasOuter = false;
+        for (OwnedItem item : safeOwned) {
+            if (item == null) {
+                continue;
+            }
+            if ("SHOES".equals(item.category()) && ownedShoes == null) {
+                ownedShoes = item;
+            }
+            if ("OUTER".equals(item.category())) {
+                hasOuter = true;
+            }
+        }
+        if (ownedShoes != null && !"SPORT".equals(occasion)) {
+            String[] segments = summary.split(" · ");
+            if (segments.length == 3) {
+                String c = ownedShoes.color() == null ? "" : ownedShoes.color().trim();
+                segments[2] = c.isEmpty() ? "鞋" : c + "色鞋";
+                summary = String.join(" · ", segments);
+            }
+        }
+        if (!safeOwned.isEmpty() && !clothing.layers.isEmpty() && !hasOuter) {
+            items.add(new Advice(KIND_TIP, "衣橱里还没有外套单品，这套的外层需要另配一件"));
+        }
+        if ("SPORT".equals(occasion)) {
+            String[] segments = summary.split(" · ");
+            if (segments.length == 3) {
+                segments[2] = "运动鞋";
+                summary = String.join(" · ", segments);
+            }
+            items.add(new Advice(KIND_TIP, "运动场合：穿透气速干，鞋选抓地款"));
+        } else if ("COMMUTE".equals(occasion)) {
+            items.add(new Advice(KIND_TIP, "通勤场合：外套选利落防风款，注意仪表整洁"));
+        }
+
+        return new Result(clothing.title, summary, items);
     }
 
     /**
@@ -186,6 +277,20 @@ public final class OutfitAdvisor {
         return new Clothing("严寒 · 重保暖", "羽绒服 + 厚毛衣 · 加绒裤 · 保暖靴",
                 "严寒（体感 " + fmt(feels) + "℃）：羽绒服 + 厚毛衣 + 加绒裤，围巾手套帽子齐全",
                 List.of("贴身层：保暖内衣 + 加绒内胆", "中间层：厚毛衣", "外层：厚羽绒服 + 围巾手套"));
+    }
+
+    private static String categoryName(String category) {
+        if (category == null) {
+            return "单品";
+        }
+        return switch (category) {
+            case "TOP" -> "上装";
+            case "BOTTOM" -> "下装";
+            case "OUTER" -> "外套";
+            case "SHOES" -> "鞋";
+            case "ACCESSORY" -> "配饰";
+            default -> category;
+        };
     }
 
     private static String fmt(double value) {

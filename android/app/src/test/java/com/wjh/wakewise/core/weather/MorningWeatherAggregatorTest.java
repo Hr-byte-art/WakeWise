@@ -151,4 +151,19 @@ public class MorningWeatherAggregatorTest {
         assertThat(MorningWeatherAggregator.previousDayApparentMean(hourly, java.time.LocalDate.of(2026, 12, 31)))
                 .isEmpty();
     }
+
+    @Test
+    public void computesDayProfileFromFullDayRows() {
+        // 全天行：05:00 体感缺省=气温 10（晨间窗口），13:00 最高 26，22:00 晚间 16
+        OpenMeteoClient.HourlyForecast hourly = forecast(
+                List.of("2026-11-17T05:00", "2026-11-17T13:00", "2026-11-17T22:00", "2026-11-17T23:00"),
+                List.of(10.0, 26.0, 16.0, 14.0),
+                List.of(0, 0, 0, 0), List.of(0.0, 0.0, 0.0, 0.0), List.of(1, 1, 1, 1));
+        Optional<MorningWeatherAggregator.Snapshot> snap =
+                MorningWeatherAggregator.aggregate(hourly, java.time.LocalDate.of(2026, 11, 17));
+        assertThat(snap).isPresent();
+        assertThat(snap.get().dayMaxApparentC()).isEqualTo(26.0);
+        assertThat(snap.get().dayMinApparentC()).isEqualTo(10.0);
+        assertThat(snap.get().eveningApparentC()).isEqualTo(15.0); // 22/23 两点均值
+    }
 }

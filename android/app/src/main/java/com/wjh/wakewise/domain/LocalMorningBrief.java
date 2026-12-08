@@ -57,22 +57,26 @@ public final class LocalMorningBrief {
         dto.date = LocalDate.now(zone).toString();
         dto.updatedAt = Instant.now().toString();
 
-        // 1. 下一个计划：同闹钟取最新活跃计划（后端 pending 语义）
-        fillPlan(context, wiring, db, dto);
-        // 2. 天气（无计划时也展示，对齐后端"明天有闹钟才统计 traffic"的行为）
+        // 1. 天气先于计划：fillReasons 需要 weatherRisk 才能把"下雨"翻译成
+        //    用户第一眼看到的原因（原先顺序导致降水原因丢在因子类原因之后）
         CachedWeatherSource.DayRisk day = pullWeather
                 ? pullWeather(wiring, user, zone, context, dto)
                 : fillWeather(wiring, user, zone, context, dto);
         WeatherRisk risk = day.risk();
+        dto.weatherRisk = risk;
         // 昨日均值：本次拉到就用本次的；缓存重建时复用上一份简报（天气未变时），避免对比提示闪烁
         Double previous = day.previousApparentC() != null
                 ? day.previousApparentC()
                 : reusedPreviousApparent(risk, MorningBriefStore.read(context));
         dto.previousApparentC = previous;
-        // 2.5 穿搭建议（天气可用时；纯函数，无额外网络；昨日均值可能为 null，跳过昨对比）
+        // 1.5 穿搭建议（天气可用时；纯函数，无额外网络；昨日均值可能为 null，跳过昨对比）
         if (risk != null && risk.available()) {
+            // 衣橱单品（手动录入）：读失败当空衣橱，不影响建议主链路
+            java.util.List<com.wjh.wakewise.core.weather.OutfitAdvisor.OwnedItem> owned = loadOwned(db);
             dto.outfit = com.wjh.wakewise.core.weather.OutfitAdvisor.advise(
-                    risk, previous, user.getMainColor());
+                    risk, previous, user.getMainColor(), user.getOccasion(), owned);
+            // 个人穿搭公式：同签名穿≥3 次时在卡片提示（反馈数据缺失则不提示）
+            dto.outfitFormula = outfitFormulaOf(dto.outfit, db);
             // 穿搭理由：拉天气路径才调生成器（含 LLM）；只读缓存路径复用缓存/模板现算，不打网络
             dto.outfitReasonsKey = reasonsKey(risk, user.getMainColor());
             if (pullWeather) {
@@ -87,7 +91,8 @@ public final class LocalMorningBrief {
                                         risk, dto.outfit, previous, user.getMainColor()));
             }
         }
-        dto.weatherRisk = risk;
+        // 2. 下一个计划：同闹钟取最新活跃计划（后端 pending 语义）；内含原因装配
+        fillPlan(context, wiring, db, dto);
         // 3. 明日首个日程（本地 CalendarProvider，增强链路）
         fillFirstEvent(context, dto);
         // 4. 校准信息
@@ -125,6 +130,7 @@ public final class LocalMorningBrief {
                 }
                 dto.wakePlan = plan;
                 fillTraffic(context, wiring, db, row, dto);
+                fillReasons(db, row, plan, dto);
                 return; // pending 已按闹钟去重取最新，第一条即最近计划
             }
         }
@@ -157,6 +163,60 @@ public final class LocalMorningBrief {
         } catch (Exception ignored) {
             // traffic 是增强链路
         }
+    }
+
+    /**
+     * 「为什么调整」的用户视角原因：把决策历史里 factors JSON + 天气 + 真实 ETA
+     * 喂给 ReasonExplainer 纯函数，翻译成"下雨/大风/路况波动"这类人话。
+     * 增强链路：任何一步失败都不影响简报主体（reason 为空时首页隐藏该区块）。
+     */
+    private static void fillReasons(LocalAlarmStore db, OfflineDecisionOrchestrator.PlanRow row,
+                                    WakePlanDto plan, MorningContextDto dto) {
+        try {
+            int delta = plan.deltaMinutes == null ? 0 : plan.deltaMinutes;
+            java.util.List<com.wjh.wakewise.core.decision.WakePlan.Factor> factors =
+                    parseFactorsJson(factorsJsonOf(row.planId(), db));
+            com.wjh.wakewise.core.travel.TravelTime travel = travelFromSnapshot(db, dto);
+            dto.reasons = com.wjh.wakewise.core.decision.ReasonExplainer.explain(
+                    dto.weatherRisk, travel, factors, delta);
+        } catch (Exception ignored) {
+            // 原因是增强链路：失败则不展示，绝不影响闹钟
+        }
+    }
+
+    /** 从决策历史取 factors JSON 原文（Room 里存的就是 CoreMappers.factorsJson 的输出）。 */
+    private static String factorsJsonOf(String planId, LocalAlarmStore db) {
+        try {
+            com.wjh.wakewise.data.local.DecisionHistoryEntity history =
+                    db.decisionHistoryDao().findByPlanId(planId);
+            return history == null ? null : history.factorContributionJson;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** factors JSON → Factor 列表（纯解析，供装配与测试共用；畸形/空一律返回空表）。 */
+    static java.util.List<com.wjh.wakewise.core.decision.WakePlan.Factor> parseFactorsJson(String json) {
+        java.util.List<com.wjh.wakewise.core.decision.WakePlan.Factor> factors = new java.util.ArrayList<>();
+        if (json == null || json.isBlank()) {
+            return factors;
+        }
+        try {
+            com.google.gson.JsonArray arr = com.google.gson.JsonParser.parseString(json).getAsJsonArray();
+            for (com.google.gson.JsonElement el : arr) {
+                if (!el.isJsonObject()) {
+                    continue;
+                }
+                com.google.gson.JsonObject obj = el.getAsJsonObject();
+                factors.add(new com.wjh.wakewise.core.decision.WakePlan.Factor(
+                        obj.get("code").getAsString(),
+                        obj.get("impactMinutes").getAsInt(),
+                        obj.get("label").getAsString()));
+            }
+        } catch (Exception e) {
+            return new java.util.ArrayList<>(); // 畸形 JSON：退化为空，不抛
+        }
+        return factors;
     }
 
     /** 与 CachedEtaSource 同口径的缓存键（起点=家坐标/地址，终点=闹钟坐标/名称）。 */
@@ -273,6 +333,44 @@ public final class LocalMorningBrief {
         }
     }
 
+    /** 衣橱单品加载（异常降级空列表）。 */
+    static java.util.List<com.wjh.wakewise.core.weather.OutfitAdvisor.OwnedItem> loadOwned(LocalAlarmStore db) {
+        try {
+            java.util.List<com.wjh.wakewise.core.weather.OutfitAdvisor.OwnedItem> owned =
+                    new java.util.ArrayList<>();
+            for (com.wjh.wakewise.data.local.WardrobeEntities.WardrobeItemEntity e
+                    : db.wardrobeDao().listItems()) {
+                owned.add(new com.wjh.wakewise.core.weather.OutfitAdvisor.OwnedItem(e.category, e.color));
+            }
+            return owned;
+        } catch (Exception ignored) {
+            return java.util.List.of();
+        }
+    }
+
+    /** 当前建议命中个人公式（≥3 次）时返回展示文案，否则 null。 */
+    static String outfitFormulaOf(com.wjh.wakewise.core.weather.OutfitAdvisor.Result outfit,
+                                  LocalAlarmStore db) {
+        if (outfit == null || !outfit.available()) {
+            return null;
+        }
+        try {
+            String signature = outfit.title() + "|" + outfit.summary();
+            java.util.List<com.wjh.wakewise.core.weather.OutfitFormulaDetector.Feedback> feedbacks =
+                    new java.util.ArrayList<>();
+            for (com.wjh.wakewise.data.local.WardrobeEntities.OutfitFeedbackEntity e
+                    : db.wardrobeDao().listFeedback()) {
+                feedbacks.add(new com.wjh.wakewise.core.weather.OutfitFormulaDetector.Feedback(
+                        e.date, e.signature, e.title));
+            }
+            return com.wjh.wakewise.core.weather.OutfitFormulaDetector.formulaFor(signature, feedbacks)
+                    .map(f -> "「" + f.title() + "」（已穿 " + f.count() + " 次）")
+                    .orElse(null);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     private static void fillFirstEvent(Context context, MorningContextDto dto) {
         try {
             TomorrowEventFinder.NextEvent event =
@@ -285,34 +383,6 @@ public final class LocalMorningBrief {
             }
         } catch (Exception ignored) {
             // 日历是增强链路
-        }
-    }
-
-    /** 从决策历史读回 factors（JSON）并解析为 WakePlan.Factor 列表。 */
-    private static java.util.List<com.wjh.wakewise.core.decision.WakePlan.Factor> parseFactors(
-            String planId, LocalAlarmStore db) {
-        try {
-            com.wjh.wakewise.data.local.DecisionHistoryEntity history =
-                    db.decisionHistoryDao().findByPlanId(planId);
-            if (history == null || history.factorContributionJson == null) {
-                return java.util.List.of();
-            }
-            com.google.gson.JsonArray arr = com.google.gson.JsonParser
-                    .parseString(history.factorContributionJson).getAsJsonArray();
-            java.util.List<com.wjh.wakewise.core.decision.WakePlan.Factor> factors = new java.util.ArrayList<>();
-            for (com.google.gson.JsonElement el : arr) {
-                if (!el.isJsonObject()) {
-                    continue;
-                }
-                com.google.gson.JsonObject obj = el.getAsJsonObject();
-                factors.add(new com.wjh.wakewise.core.decision.WakePlan.Factor(
-                        obj.get("code").getAsString(),
-                        obj.get("impactMinutes").getAsInt(),
-                        obj.get("label").getAsString()));
-            }
-            return factors;
-        } catch (Exception e) {
-            return java.util.List.of();
         }
     }
 

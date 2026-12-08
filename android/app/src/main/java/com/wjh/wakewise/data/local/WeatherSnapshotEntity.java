@@ -49,6 +49,15 @@ public class WeatherSnapshotEntity {
     /** 晨间平均相对湿度（%）。 */
     public double humidity;
 
+    /** 全天最高体感（℃）；缺测哨兵 999（v8 起）。 */
+    public double dayMaxApparentC = 999.0;
+
+    /** 全天最低体感（℃）；缺测哨兵 999。 */
+    public double dayMinApparentC = 999.0;
+
+    /** 晚间（19:00 起）平均体感（℃）；缺测哨兵 999。 */
+    public double eveningApparentC = 999.0;
+
     public String alertLevel;
 
     public double qualityScore = 0.95;

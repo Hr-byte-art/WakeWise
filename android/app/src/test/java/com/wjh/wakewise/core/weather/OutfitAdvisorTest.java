@@ -94,9 +94,60 @@ public class OutfitAdvisorTest {
     public void colorAdviceDoesNotReorderExistingKinds() {
         OutfitAdvisor.Result with = OutfitAdvisor.advise(weather(3, 3, 30, 55, 0.4, 2), null, "藏青");
         List<String> kinds = with.items().stream().map(OutfitAdvisor.Advice::kind).toList();
-        // 风→雨→层的相对顺序保持
+        // 风→雨→层的相对顺序保持（先断言存在，防 indexOf=-1 假绿）
+        assertThat(kinds).contains(OutfitAdvisor.KIND_WIND, OutfitAdvisor.KIND_RAIN,
+                OutfitAdvisor.KIND_LAYER);
         assertThat(kinds.indexOf(OutfitAdvisor.KIND_WIND)).isLessThan(kinds.indexOf(OutfitAdvisor.KIND_RAIN));
         assertThat(kinds.indexOf(OutfitAdvisor.KIND_RAIN)).isLessThan(kinds.indexOf(OutfitAdvisor.KIND_LAYER));
+    }
+
+    @Test
+    public void sportOccasionSwapsShoesAndTips() {
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0), null, null, "SPORT");
+        assertThat(r.summary().split(" · ")).hasSize(3);
+        assertThat(r.summary()).endsWith("运动鞋");
+        assertThat(texts(r)).anyMatch(t -> t.contains("运动场合"));
+    }
+
+    @Test
+    public void commuteOccasionAddsTipAndUnknownIsNoop() {
+        OutfitAdvisor.Result commute = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0), null, null, "COMMUTE");
+        assertThat(texts(commute)).anyMatch(t -> t.contains("通勤场合"));
+
+        OutfitAdvisor.Result unknown = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0), null, null, "PARTY");
+        OutfitAdvisor.Result plain = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0));
+        assertThat(unknown.summary()).isEqualTo(plain.summary());
+        assertThat(unknown.items()).containsExactlyElementsOf(plain.items());
+    }
+
+    @Test
+    public void ownedShoesCustomizeSummarySegment() {
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0), null, null, null,
+                List.of(new OutfitAdvisor.OwnedItem("SHOES", "白")));
+        assertThat(r.summary()).endsWith("白色鞋");
+
+        // 运动场合优先于衣橱鞋
+        OutfitAdvisor.Result sport = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0), null, null, "SPORT",
+                List.of(new OutfitAdvisor.OwnedItem("SHOES", "白")));
+        assertThat(sport.summary()).endsWith("运动鞋");
+
+        // 空衣橱 = 旧行为零回归
+        assertThat(OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0), null, null, null, List.of()).summary())
+                .isEqualTo(OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0)).summary());
+    }
+
+    @Test
+    public void ownedMatchingColorMakesColorAdviceConcrete() {
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(weather(3, 3, 0, 0, 0, 0), null, "藏青", null,
+                List.of(new OutfitAdvisor.OwnedItem("BOTTOM", "白")));
+        assertThat(texts(r)).anyMatch(t -> t.contains("衣橱") && t.contains("白") && t.contains("下装"));
+    }
+
+    @Test
+    public void missingOuterInWardrobeAddsGapTip() {
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(weather(12, 12, 0, 0, 0, 0), null, null, null,
+                List.of(new OutfitAdvisor.OwnedItem("TOP", "灰")));
+        assertThat(texts(r)).anyMatch(t -> t.contains("还没有外套"));
     }
 
     @Test
@@ -116,6 +167,34 @@ public class OutfitAdvisorTest {
         // 无历史：不提示且不崩
         assertThat(texts(OutfitAdvisor.advise(weather(15, 12, 0, 0, 0, 0), null)))
                 .noneMatch(t -> t.contains("比昨天"));
+    }
+
+    private WeatherRisk dayProfile(double feels, double dayMax, double dayMin, double evening) {
+        return new WeatherRisk(true, WeatherRisk.LEVEL_NONE, 0, 0, feels, 0, null, 0.95,
+                feels, 0, 0, 0, 0, dayMax, dayMin, evening);
+    }
+
+    @Test
+    public void largeDaySwingWithLayersSuggestsSheddingAtNoon() {
+        // 晨间体感 12（有外套层）+ 白天最高 26 → 温差 14℃ 提示中午脱外套
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(dayProfile(12, 26, 12, 16));
+        assertThat(texts(r)).anyMatch(t -> t.contains("中午可脱外套"));
+    }
+
+    @Test
+    public void eveningDropSuggestsEveningJacket() {
+        // 白天最高 25、晚间 17（降 8℃ 且 <19）→ 晚归带外套
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(dayProfile(22, 25, 14, 17));
+        assertThat(texts(r)).anyMatch(t -> t.contains("晚归"));
+    }
+
+    @Test
+    public void smallSwingAndWarmEveningGiveNoDayTips() {
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(dayProfile(22, 24, 18, 21));
+        assertThat(texts(r)).noneMatch(t -> t.contains("中午可脱外套") || t.contains("晚归"));
+        // 无全天画像（旧构造）不产生这两条
+        assertThat(texts(OutfitAdvisor.advise(weather(12, 12, 0, 0, 0, 0))))
+                .noneMatch(t -> t.contains("中午可脱外套") || t.contains("晚归"));
     }
 
     @Test

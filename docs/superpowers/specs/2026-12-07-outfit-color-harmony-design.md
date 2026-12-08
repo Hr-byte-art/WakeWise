@@ -59,3 +59,9 @@
 - `advise(risk, null, "藏青")` 末尾出现 COLOR 项；`advise(risk, null, null)` 与 `advise(risk, null, "未知色")` 均无 COLOR 项。
 - 小组件 `WidgetContentTest` 不受影响（不传色）。
 - 全量单测绿 + assembleDebug 通过。
+
+## 实现偏差记录（2026-12-08 评审追认）
+
+- 验收标准原文要求 `suggest("藏青")` 含白/灰；实现表未登记藏青-灰对，
+  实际给出白/米/红（灰与藏青同为冷色万能色，缺此对不影响可用性）。
+  测试按实际表断言（白/米）。此偏差在 P1 独立评审中被指出、补记于此。

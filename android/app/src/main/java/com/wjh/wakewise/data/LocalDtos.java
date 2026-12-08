@@ -33,6 +33,8 @@ public final class LocalDtos {
         public String outfitReasons;
         /** outfitReasons 的复用键（体感|风力|降水等级|主色）；与当前天气不一致时不复用缓存理由。 */
         public String outfitReasonsKey;
+        /** 命中的个人穿搭公式展示文案（已穿≥3 次时）；可空。 */
+        public String outfitFormula;
         /** 用户视角的调整原因（中文真实原因，替代引擎内部数学项）。 */
         public java.util.List<com.wjh.wakewise.core.decision.ReasonExplainer.Reason> reasons;
     }

@@ -40,6 +40,11 @@ public final class MorningWeatherAggregator {
         double precipProbMax = 0;
         double precipMmTotal = 0;
         int codeMax = 0;
+        double dayMax = Double.NEGATIVE_INFINITY;
+        double dayMin = Double.POSITIVE_INFINITY;
+        double eveningSum = 0;
+        int eveningCount = 0;
+        int dayCount = 0;
         for (int i = 0; i < hourly.time().size(); i++) {
             String t = hourly.time().get(i);
             if (t.isBlank() || t.length() < 13) {
@@ -49,6 +54,15 @@ public final class MorningWeatherAggregator {
                 continue;
             }
             LocalTime hour = LocalTime.parse(t.substring(11));
+            // 全天画像：在日期过滤之后、晨间窗口过滤之前累积（整天体感最高/最低/晚间均值）
+            double apparent = hourly.apparentAt(i);
+            dayMax = Math.max(dayMax, apparent);
+            dayMin = Math.min(dayMin, apparent);
+            dayCount++;
+            if (hour.getHour() >= 19) {
+                eveningSum += apparent;
+                eveningCount++;
+            }
             if (hour.getHour() < WINDOW_START_HOUR || hour.getHour() >= WINDOW_END_HOUR) {
                 continue;
             }
@@ -75,7 +89,10 @@ public final class MorningWeatherAggregator {
                 round(windMax, 1),
                 round(gustMax, 1),
                 round(uvMax, 1),
-                round(humiditySum / tempCount, 0)));
+                round(humiditySum / tempCount, 0),
+                dayCount == 0 ? WeatherRisk.DAY_MISSING : round(dayMax, 2),
+                dayCount == 0 ? WeatherRisk.DAY_MISSING : round(dayMin, 2),
+                eveningCount == 0 ? WeatherRisk.DAY_MISSING : round(eveningSum / eveningCount, 2)));
     }
 
     /**
@@ -120,20 +137,23 @@ public final class MorningWeatherAggregator {
         return new WeatherRisk(true, level, precipProbability, precipMm,
                 snapshot.temperatureC(), snapshot.weatherCode(), snapshot.alertLevel(), 0.95,
                 snapshot.apparentTemperatureC(), snapshot.windSpeedKmh(), snapshot.windGustKmh(),
-                snapshot.uvIndex(), snapshot.humidity());
+                snapshot.uvIndex(), snapshot.humidity(),
+                snapshot.dayMaxApparentC(), snapshot.dayMinApparentC(), snapshot.eveningApparentC());
     }
 
     /** 晨间窗口聚合快照（Room 侧落库时补 id/city/forecastTime/observedAt/expiresAt）。 */
     public record Snapshot(double temperatureC, double precipProbability, double precipMm,
                            int weatherCode, String alertLevel,
                            double apparentTemperatureC, double windSpeedKmh, double windGustKmh,
-                           double uvIndex, double humidity) {
+                           double uvIndex, double humidity,
+                           double dayMaxApparentC, double dayMinApparentC, double eveningApparentC) {
 
         /** 兼容旧调用点（无体感/风力）。 */
         public Snapshot(double temperatureC, double precipProbability, double precipMm,
                         int weatherCode, String alertLevel) {
             this(temperatureC, precipProbability, precipMm, weatherCode, alertLevel,
-                    temperatureC, 0, 0, 0, 0);
+                    temperatureC, 0, 0, 0, 0,
+                    WeatherRisk.DAY_MISSING, WeatherRisk.DAY_MISSING, WeatherRisk.DAY_MISSING);
         }
     }
 
