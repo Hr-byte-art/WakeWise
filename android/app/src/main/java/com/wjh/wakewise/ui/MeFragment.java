@@ -65,6 +65,8 @@ public class MeFragment extends Fragment {
         binding.btnHomeAddress.setOnClickListener(v -> promptHomeAddress());
         binding.btnMainColor.setOnClickListener(v -> promptMainColor());
         binding.btnOccasion.setOnClickListener(v -> promptOccasion());
+        binding.btnWardrobe.setOnClickListener(v ->
+                startActivity(new android.content.Intent(requireContext(), WardrobeActivity.class)));
         binding.btnCity.setOnClickListener(v -> promptCity());
         binding.btnSettings.setOnClickListener(v -> {
             if (getActivity() instanceof MainActivity main) {

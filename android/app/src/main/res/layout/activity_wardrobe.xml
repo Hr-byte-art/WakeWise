@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 我的衣橱：手动录入单品（颜色+类别），列表由代码动态生成 -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="录入你已有的单品，穿搭建议会优先从衣橱里挑、配色也会落到已有单品上。"
+            android:textSize="13sp"
+            android:textColor="@color/text_primary"
+            android:alpha="0.65" />
+
+        <TextView
+            android:id="@+id/wardrobe_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="衣橱还是空的，点下面添加第一件。"
+            android:textSize="14sp"
+            android:textColor="@color/text_primary"
+            android:alpha="0.55" />
+
+        <LinearLayout
+            android:id="@+id/wardrobe_list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical" />
+
+        <Button
+            android:id="@+id/btn_add_item"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="添加一件单品" />
+    </LinearLayout>
+</ScrollView>

@@ -71,8 +71,12 @@ public final class LocalMorningBrief {
         dto.previousApparentC = previous;
         // 1.5 穿搭建议（天气可用时；纯函数，无额外网络；昨日均值可能为 null，跳过昨对比）
         if (risk != null && risk.available()) {
+            // 衣橱单品（手动录入）：读失败当空衣橱，不影响建议主链路
+            java.util.List<com.wjh.wakewise.core.weather.OutfitAdvisor.OwnedItem> owned = loadOwned(db);
             dto.outfit = com.wjh.wakewise.core.weather.OutfitAdvisor.advise(
-                    risk, previous, user.getMainColor(), user.getOccasion());
+                    risk, previous, user.getMainColor(), user.getOccasion(), owned);
+            // 个人穿搭公式：同签名穿≥3 次时在卡片提示（反馈数据缺失则不提示）
+            dto.outfitFormula = outfitFormulaOf(dto.outfit, db);
             // 穿搭理由：拉天气路径才调生成器（含 LLM）；只读缓存路径复用缓存/模板现算，不打网络
             dto.outfitReasonsKey = reasonsKey(risk, user.getMainColor());
             if (pullWeather) {
@@ -326,6 +330,44 @@ public final class LocalMorningBrief {
         } catch (Exception ignored) {
             // 天气是增强链路
             return new CachedWeatherSource.DayRisk(null, null);
+        }
+    }
+
+    /** 衣橱单品加载（异常降级空列表）。 */
+    static java.util.List<com.wjh.wakewise.core.weather.OutfitAdvisor.OwnedItem> loadOwned(LocalAlarmStore db) {
+        try {
+            java.util.List<com.wjh.wakewise.core.weather.OutfitAdvisor.OwnedItem> owned =
+                    new java.util.ArrayList<>();
+            for (com.wjh.wakewise.data.local.WardrobeEntities.WardrobeItemEntity e
+                    : db.wardrobeDao().listItems()) {
+                owned.add(new com.wjh.wakewise.core.weather.OutfitAdvisor.OwnedItem(e.category, e.color));
+            }
+            return owned;
+        } catch (Exception ignored) {
+            return java.util.List.of();
+        }
+    }
+
+    /** 当前建议命中个人公式（≥3 次）时返回展示文案，否则 null。 */
+    static String outfitFormulaOf(com.wjh.wakewise.core.weather.OutfitAdvisor.Result outfit,
+                                  LocalAlarmStore db) {
+        if (outfit == null || !outfit.available()) {
+            return null;
+        }
+        try {
+            String signature = outfit.title() + "|" + outfit.summary();
+            java.util.List<com.wjh.wakewise.core.weather.OutfitFormulaDetector.Feedback> feedbacks =
+                    new java.util.ArrayList<>();
+            for (com.wjh.wakewise.data.local.WardrobeEntities.OutfitFeedbackEntity e
+                    : db.wardrobeDao().listFeedback()) {
+                feedbacks.add(new com.wjh.wakewise.core.weather.OutfitFormulaDetector.Feedback(
+                        e.date, e.signature, e.title));
+            }
+            return com.wjh.wakewise.core.weather.OutfitFormulaDetector.formulaFor(signature, feedbacks)
+                    .map(f -> "「" + f.title() + "」（已穿 " + f.count() + " 次）")
+                    .orElse(null);
+        } catch (Exception ignored) {
+            return null;
         }
     }
 

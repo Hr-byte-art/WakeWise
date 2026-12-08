@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 我的衣橱行图标：T恤（自绘几何形） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@color/primary"
+        android:pathData="M9,3L3,7l2,4 2,-1v11h10V10l2,1 2,-4 -6,-4a3,3 0 0,1 -6,0z" />
+</vector>

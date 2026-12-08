@@ -46,6 +46,11 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 
+        <activity
+            android:name=".ui.WardrobeActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <receiver
             android:name=".alarm.AlarmReceiver"
             android:exported="false" />
