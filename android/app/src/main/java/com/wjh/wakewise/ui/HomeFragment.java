@@ -204,6 +204,13 @@ public class HomeFragment extends Fragment {
                 items.append(advice.text());
             }
             binding.txtOutfitItems.setText(items.toString());
+            // 「为什么这样穿」理由行：有才显示（模板或 LLM 润色，空则隐藏）
+            if (context.outfitReasons != null && !context.outfitReasons.isBlank()) {
+                binding.txtOutfitReasons.setVisibility(View.VISIBLE);
+                binding.txtOutfitReasons.setText("为什么这样穿：" + context.outfitReasons);
+            } else {
+                binding.txtOutfitReasons.setVisibility(View.GONE);
+            }
         } else {
             binding.cardOutfit.setVisibility(View.GONE);
         }
