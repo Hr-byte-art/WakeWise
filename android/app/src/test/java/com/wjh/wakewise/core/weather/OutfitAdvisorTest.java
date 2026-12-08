@@ -69,6 +69,37 @@ public class OutfitAdvisorTest {
     }
 
     @Test
+    public void colorSuggestionAppendedAsLastAdvice() {
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(weather(3, 3, 0, 0, 0, 0), null, "藏青");
+        assertThat(r.items()).anyMatch(a -> OutfitAdvisor.KIND_COLOR.equals(a.kind())
+                && a.text().contains("藏青") && a.text().contains("白"));
+        // COLOR 必须是最后一项（不抢小组件/首页的首条非衣着位）
+        assertThat(r.items().get(r.items().size() - 1).kind()).isEqualTo(OutfitAdvisor.KIND_COLOR);
+    }
+
+    @Test
+    public void unknownOrNullColorOmitsColorAdvice() {
+        assertThat(OutfitAdvisor.advise(weather(3, 3, 0, 0, 0, 0), null, null).items())
+                .noneMatch(a -> OutfitAdvisor.KIND_COLOR.equals(a.kind()));
+        assertThat(OutfitAdvisor.advise(weather(3, 3, 0, 0, 0, 0), null, "荧光紫").items())
+                .noneMatch(a -> OutfitAdvisor.KIND_COLOR.equals(a.kind()));
+        assertThat(OutfitAdvisor.advise(weather(3, 3, 0, 0, 0, 0), null, " ").items())
+                .noneMatch(a -> OutfitAdvisor.KIND_COLOR.equals(a.kind()));
+        // 旧两参重载零回归（不带色时行为与改造前一致）
+        assertThat(OutfitAdvisor.advise(weather(3, 3, 0, 0, 0, 0), null).items())
+                .noneMatch(a -> OutfitAdvisor.KIND_COLOR.equals(a.kind()));
+    }
+
+    @Test
+    public void colorAdviceDoesNotReorderExistingKinds() {
+        OutfitAdvisor.Result with = OutfitAdvisor.advise(weather(3, 3, 30, 55, 0.4, 2), null, "藏青");
+        List<String> kinds = with.items().stream().map(OutfitAdvisor.Advice::kind).toList();
+        // 风→雨→层的相对顺序保持
+        assertThat(kinds.indexOf(OutfitAdvisor.KIND_WIND)).isLessThan(kinds.indexOf(OutfitAdvisor.KIND_RAIN));
+        assertThat(kinds.indexOf(OutfitAdvisor.KIND_RAIN)).isLessThan(kinds.indexOf(OutfitAdvisor.KIND_LAYER));
+    }
+
+    @Test
     public void comparesWithYesterdayBeyondTwoDegrees() {
         // 今天体感 12，昨天 16 → 冷 4℃
         OutfitAdvisor.Result colder = OutfitAdvisor.advise(weather(15, 12, 0, 0, 0, 0), 16.0);
