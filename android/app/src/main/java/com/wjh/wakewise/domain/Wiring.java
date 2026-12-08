@@ -106,6 +106,7 @@ public class Wiring {
         user.setHomeLng(parseDecimal(prefs.getString("homeLng", null)));
         user.setHomeLat(parseDecimal(prefs.getString("homeLat", null)));
         user.setDisplayName(prefs.getString("displayName", null));
+        user.setMainColor(prefs.getString("mainColor", null));
         String risk = prefs.getString("riskPreference", null);
         if (risk != null) {
             try {
@@ -127,6 +128,7 @@ public class Wiring {
                 .putString("homeLng", user.getHomeLng() == null ? null : user.getHomeLng().toPlainString())
                 .putString("homeLat", user.getHomeLat() == null ? null : user.getHomeLat().toPlainString())
                 .putString("displayName", user.getDisplayName())
+                .putString("mainColor", user.getMainColor())
                 .putString("riskPreference", user.getRiskPreference() == null
                         ? null : user.getRiskPreference().name())
                 .apply();

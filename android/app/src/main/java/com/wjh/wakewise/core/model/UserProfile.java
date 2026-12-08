@@ -29,6 +29,9 @@ public class UserProfile {
 
     private int automationLevel = 1;
 
+    /** 常穿主色（调色板中文名，如"藏青"）；null 表示未设置，穿搭卡片不给配色提示。 */
+    private String mainColor;
+
     public String getDisplayName() { return displayName; }
     public void setDisplayName(String displayName) { this.displayName = displayName; }
     public String getTimezone() { return timezone; }
@@ -45,6 +48,8 @@ public class UserProfile {
     public void setHomeLat(BigDecimal homeLat) { this.homeLat = homeLat; }
     public RiskPreference getRiskPreference() { return riskPreference; }
     public void setRiskPreference(RiskPreference riskPreference) { this.riskPreference = riskPreference; }
+    public String getMainColor() { return mainColor; }
+    public void setMainColor(String mainColor) { this.mainColor = mainColor; }
     public int getAutomationLevel() { return automationLevel; }
     public void setAutomationLevel(int automationLevel) { this.automationLevel = automationLevel; }
 }
