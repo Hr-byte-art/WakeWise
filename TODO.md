@@ -82,7 +82,7 @@
 - [x] **eventId 服务端全局去重**：V3 `device_event` 流水表 event_id 唯一键，入口存在性跳过 + 并发约束兜底（2026-10-27，`57ea72c`，28/28 测试绿；运行时验证见第一节）
 - [x] **外部服务凭据用户级配置（App 设置页 BYOK）**：统一设置页支持用户自带高德 key 与 LLM 三项（V5 `user_credential` 表存 per-user 凭据，api_key AES-256-GCM 加密落库、接口只写不回显明文、每服务支持显式禁用并回显生效来源），解析链"用户显式禁用 > 用户级 > 服务端默认(环境变量) > 关闭"，凭据解析永不抛、失败回落服务端默认；`AmapClient`/`LlmChatClient` 改按调用传凭据，`ExplanationGenerator.generate` 增参传的是解析后的 `LlmEndpoint` 而非原写的 userId（保持 ai/ 层纯函数可测，按实际实现修正表述）（2026-10-27，后端 `af862e4` + Android `e9411cb`，后端 57/57 绿 + assembleDebug 通过；运行时冒烟见第一节）
 - [x] **客户端时钟偏差治理**：端侧从 OkHttp 响应 Date 头学习服务器偏移（EWMA 平滑、|偏差|>5min 丢弃、SharedPreferences 持久化、异常全静默）校正上报时刻，outbox 重放保留原始时刻；服务端纯函数消毒——空/非法兜底接收时刻（绝不拒收，保证 outbox 能排空）、夹取到 [计划创建−1min, now+2min] 并 log.warn 留痕（2026-10-29，后端 `6593cc8` + Android `c9ae1fd`，后端 78/78 绿 + assembleDebug 通过；运行时验证见第一节）
-- [ ] ~~不做（明确排除）~~：iOS、FCM 推送（国内不可靠且轮询+ACK 已够用）、多设备协同——避免误起炉灶
+- [x] **明确不做（决策记录，非待办）**：iOS、FCM 推送（国内不可靠且轮询+ACK 已够用）、多设备协同——避免误起炉灶
 
 ## 三、已完成
 
