@@ -212,6 +212,17 @@
                     android:lineSpacingExtra="3dp"
                     android:textColor="@color/text_primary"
                     android:alpha="0.85" />
+            
+                <TextView
+                    android:id="@+id/txt_outfit_reasons"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textSize="12sp"
+                    android:lineSpacingExtra="3dp"
+                    android:textColor="@color/text_primary"
+                    android:alpha="0.65"
+                    android:visibility="gone" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

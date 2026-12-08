@@ -29,6 +29,10 @@ public final class LocalDtos {
         public com.wjh.wakewise.core.weather.WeatherRisk weatherRisk;
         /** 昨日晨间体感均值（℃）：随简报缓存，供缓存重建时复用"与昨天对比"避免闪烁；可空。 */
         public Double previousApparentC;
+        /** 穿搭「为什么这样穿」理由文本（模板或 LLM 润色，随简报缓存复用）；可空。 */
+        public String outfitReasons;
+        /** outfitReasons 的复用键（体感|风力|降水等级|主色）；与当前天气不一致时不复用缓存理由。 */
+        public String outfitReasonsKey;
         /** 用户视角的调整原因（中文真实原因，替代引擎内部数学项）。 */
         public java.util.List<com.wjh.wakewise.core.decision.ReasonExplainer.Reason> reasons;
     }

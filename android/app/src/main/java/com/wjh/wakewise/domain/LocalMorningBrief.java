@@ -73,6 +73,19 @@ public final class LocalMorningBrief {
         if (risk != null && risk.available()) {
             dto.outfit = com.wjh.wakewise.core.weather.OutfitAdvisor.advise(
                     risk, previous, user.getMainColor());
+            // 穿搭理由：拉天气路径才调生成器（含 LLM）；只读缓存路径复用缓存/模板现算，不打网络
+            dto.outfitReasonsKey = reasonsKey(risk, user.getMainColor());
+            if (pullWeather) {
+                dto.outfitReasons = wiring.outfitReasoner.generate(
+                        risk, dto.outfit, previous, user.getMainColor(), wiring.byok.llmEndpoint());
+            } else {
+                String reused = reusedOutfitReasons(
+                        risk, MorningBriefStore.read(context), user.getMainColor());
+                dto.outfitReasons = reused != null ? reused
+                        : com.wjh.wakewise.core.weather.OutfitReasoner.joinTemplates(
+                                com.wjh.wakewise.core.weather.OutfitReasoner.templateReasons(
+                                        risk, dto.outfit, previous, user.getMainColor()));
+            }
         }
         dto.weatherRisk = risk;
         // 3. 明日首个日程（本地 CalendarProvider，增强链路）
@@ -198,6 +211,33 @@ public final class LocalMorningBrief {
      * 避免首页 phase0（带提示）→ phase1（缓存无历史）之间对比提示闪烁。
      * 任一为空或天气已变返回 null（不提示）。
      */
+    /**
+     * 缓存重建时复用上一份简报的穿搭理由：仅当天气快照未变（同体感）且理由非空白才复用，
+     * 避免首页 phase0（带理由）→ phase1（重建无理由）之间理由行闪烁。否则返回 null（用模板现算）。
+     */
+    /** 理由复用键：体感|风力等级|降水等级|主色——任一变化都视为天气/偏好已变，缓存理由作废。 */
+    static String reasonsKey(WeatherRisk risk, String mainColor) {
+        return risk.apparentTemperatureC() + "|" + risk.windLevel() + "|" + risk.level()
+                + "|" + (mainColor == null ? "" : mainColor.trim());
+    }
+
+    static String reusedOutfitReasons(WeatherRisk current, MorningContextDto last, String mainColor) {
+        if (current == null || last == null || last.weatherRisk == null) {
+            return null;
+        }
+        if (last.outfitReasons == null || last.outfitReasons.isBlank()) {
+            return null;
+        }
+        // 有复用键（新缓存）：全键相等才复用；旧缓存无键时回落体感相等（兼容）
+        if (last.outfitReasonsKey != null) {
+            return last.outfitReasonsKey.equals(reasonsKey(current, mainColor))
+                    ? last.outfitReasons : null;
+        }
+        return Double.compare(current.apparentTemperatureC(),
+                last.weatherRisk.apparentTemperatureC()) == 0
+                ? last.outfitReasons : null;
+    }
+
     static Double reusedPreviousApparent(WeatherRisk current, MorningContextDto last) {
         if (current == null || last == null || last.weatherRisk == null) {
             return null;
