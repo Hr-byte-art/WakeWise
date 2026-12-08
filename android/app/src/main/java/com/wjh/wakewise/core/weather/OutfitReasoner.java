@@ -32,13 +32,15 @@ public final class OutfitReasoner {
         double wind = Math.max(weather.windSpeedKmh(), weather.windGustKmh());
         if (weather.heavy()) {
             reasons.add(String.format(Locale.US,
-                    "明早有较强降水（%.0fmm），防泼水外套和防水鞋更稳妥", weather.precipMm()));
+                    "明早有较强降水（概率 %.0f%%，雨量 %.0fmm），防泼水外套和防水鞋更稳妥",
+                    weather.precipProbability() * 100, weather.precipMm()));
         } else if (weather.windLevel() >= 4) {
             reasons.add(String.format(Locale.US,
                     "风力 %d 级（%.0f km/h），普通外套挡不住穿透的风", weather.windLevel(), wind));
         } else if (weather.moderate() || weather.light()) {
             reasons.add(String.format(Locale.US,
-                    "明早有降水（概率 %.0f%%），带伞并避开浅色鞋", weather.precipProbability() * 100));
+                    "明早有降水（概率 %.0f%%，雨量 %.0fmm），带伞并避开浅色鞋",
+                    weather.precipProbability() * 100, weather.precipMm()));
         }
 
         // 3. 与昨天对比（优先）；无对比时用主色配色

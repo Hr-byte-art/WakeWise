@@ -53,6 +53,17 @@ public class OutfitReasonerTest {
     }
 
     @Test
+    public void precipReasonShowsBothProbabilityAndMm() {
+        // heavy 由概率触发、雨量 0 时不能只写"（0mm）"；moderate 由雨量触发、概率 0 时不能写"概率 0%"
+        WeatherRisk byProb = weather(15, 15, 0, 0, 0.8, 0);
+        assertThat(OutfitReasoner.templateReasons(byProb, OutfitAdvisor.advise(byProb), null, null))
+                .anyMatch(t -> t.contains("概率 80%") && t.contains("0mm"));
+        WeatherRisk byMm = weather(15, 15, 0, 0, 0.0, 2.0);
+        assertThat(OutfitReasoner.templateReasons(byMm, OutfitAdvisor.advise(byMm), null, null))
+                .anyMatch(t -> t.contains("概率 0%") && t.contains("2mm"));
+    }
+
+    @Test
     public void joinTemplatesEndsWithPeriod() {
         assertThat(OutfitReasoner.joinTemplates(List.of())).isEmpty();
         assertThat(OutfitReasoner.joinTemplates(List.of("体感 3℃，单层会被冷透", "风力 5 级")))

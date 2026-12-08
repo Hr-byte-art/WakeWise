@@ -22,26 +22,44 @@ public class OutfitReasonsReuseTest {
         MorningContextDto dto = new MorningContextDto();
         dto.weatherRisk = risk;
         dto.outfitReasons = reasons;
+        dto.outfitReasonsKey = LocalMorningBrief.reasonsKey(risk, null);
         return dto;
     }
 
     @Test
     public void reusesCachedReasonsWhenApparentUnchanged() {
-        assertThat(LocalMorningBrief.reusedOutfitReasons(risk(12), stored(risk(12), "缓存里的理由。")))
+        assertThat(LocalMorningBrief.reusedOutfitReasons(risk(12), stored(risk(12), "缓存里的理由。"), null))
                 .isEqualTo("缓存里的理由。");
     }
 
     @Test
+    public void ignoresCachedReasonsWhenWindChanged() {
+        // 体感相同但风变了（阵风 50）→ 缓存理由（平静版）作废，不复用
+        MorningContextDto last = stored(risk(12), "缓存里的理由。");
+        WeatherRisk windy = new WeatherRisk(true, WeatherRisk.LEVEL_NONE, 0, 0, 12, 0, null, 0.95,
+                12, 30, 50);
+        assertThat(LocalMorningBrief.reusedOutfitReasons(windy, last, null)).isNull();
+    }
+
+    @Test
     public void ignoresCachedReasonsWhenWeatherChanged() {
-        assertThat(LocalMorningBrief.reusedOutfitReasons(risk(5), stored(risk(12), "缓存里的理由。")))
+        assertThat(LocalMorningBrief.reusedOutfitReasons(risk(5), stored(risk(12), "缓存里的理由。"), null))
                 .isNull();
     }
 
     @Test
+    public void ignoresCachedReasonsWhenMainColorChanged() {
+        MorningContextDto last = stored(risk(12), "「藏青」可配：白。");
+        last.outfitReasonsKey = LocalMorningBrief.reasonsKey(risk(12), "藏青");
+        assertThat(LocalMorningBrief.reusedOutfitReasons(risk(12), last, "红")).isNull();
+        assertThat(LocalMorningBrief.reusedOutfitReasons(risk(12), last, "藏青")).isNotNull();
+    }
+
+    @Test
     public void noStoredBriefOrBlankReasonsYieldsNull() {
-        assertThat(LocalMorningBrief.reusedOutfitReasons(risk(12), null)).isNull();
-        assertThat(LocalMorningBrief.reusedOutfitReasons(risk(12), stored(risk(12), " "))).isNull();
-        assertThat(LocalMorningBrief.reusedOutfitReasons(risk(12), stored(risk(12), null))).isNull();
-        assertThat(LocalMorningBrief.reusedOutfitReasons(null, stored(risk(12), "缓存。"))).isNull();
+        assertThat(LocalMorningBrief.reusedOutfitReasons(risk(12), null, null)).isNull();
+        assertThat(LocalMorningBrief.reusedOutfitReasons(risk(12), stored(risk(12), " "), null)).isNull();
+        assertThat(LocalMorningBrief.reusedOutfitReasons(risk(12), stored(risk(12), null), null)).isNull();
+        assertThat(LocalMorningBrief.reusedOutfitReasons(null, stored(risk(12), "缓存。"), null)).isNull();
     }
 }
