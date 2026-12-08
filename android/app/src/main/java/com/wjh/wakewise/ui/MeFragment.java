@@ -524,9 +524,7 @@ public class MeFragment extends Fragment {
                 address.ifPresent(profile::setHomeAddress);
             }
             wiring.saveProfile(requireContext(), profile);
-            binding.txtMainColorValue.setText(profile.getMainColor() == null || profile.getMainColor().isBlank()
-                ? getString(R.string.me_row_main_color_sub) : profile.getMainColor());
-        currentHomeAddress = profile.getHomeAddress();
+            currentHomeAddress = profile.getHomeAddress();
             Async.main(() -> {
                 if (binding == null) {
                     return;
@@ -547,9 +545,7 @@ public class MeFragment extends Fragment {
             profile.setHomeLng(null);
             profile.setHomeLat(null);
             wiring.saveProfile(requireContext(), profile);
-            binding.txtMainColorValue.setText(profile.getMainColor() == null || profile.getMainColor().isBlank()
-                ? getString(R.string.me_row_main_color_sub) : profile.getMainColor());
-        currentHomeAddress = profile.getHomeAddress();
+            currentHomeAddress = profile.getHomeAddress();
             Async.main(() -> {
                 if (binding == null) {
                     return;
