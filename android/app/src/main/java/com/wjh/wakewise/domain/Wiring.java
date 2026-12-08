@@ -3,6 +3,7 @@ package com.wjh.wakewise.domain;
 import android.content.Context;
 
 import com.wjh.wakewise.core.ai.LlmExplanationGenerator;
+import com.wjh.wakewise.core.ai.OutfitReasonGenerator;
 import com.wjh.wakewise.core.ai.OpenAiCompatibleChatClient;
 import com.wjh.wakewise.core.ai.TemplateExplanationGenerator;
 import com.wjh.wakewise.core.decision.DecisionEngine;
@@ -28,6 +29,8 @@ public class Wiring {
     public final OfflineDecisionOrchestrator orchestrator;
     public final RoomStore store;
     public final PrefsByokSource byok;
+    /** 穿搭理由生成（模板打底 + LLM 可选润色）；仅拉天气路径调用。 */
+    public final OutfitReasonGenerator outfitReasoner;
 
     private final LocalAlarmStore db;
 
@@ -35,13 +38,16 @@ public class Wiring {
         db = LocalAlarmStore.get(context);
         store = new RoomStore(db);
         byok = new PrefsByokSource(context);
+        com.wjh.wakewise.core.ai.OpenAiCompatibleChatClient chatClient =
+                new OpenAiCompatibleChatClient();
+        outfitReasoner = new OutfitReasonGenerator(chatClient);
         orchestrator = new OfflineDecisionOrchestrator(
                 store,
                 new CachedWeatherSource(db),
                 new CachedEtaSource(db),
                 byok,
                 new DecisionEngine(), // 安全余量默认 5/8/3，与后端一致
-                new LlmExplanationGenerator(new OpenAiCompatibleChatClient()),
+                new LlmExplanationGenerator(chatClient),
                 new LocalNotifier(context),
                 Instant::now);
     }
