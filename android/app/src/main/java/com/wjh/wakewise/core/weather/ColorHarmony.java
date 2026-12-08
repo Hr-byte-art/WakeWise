@@ -21,8 +21,11 @@ import java.util.Set;
  */
 public final class ColorHarmony {
 
-    private static final Set<String> PALETTE = Set.of(
+    /** 调色板顺序（选择器展示用，固定顺序不可用 Set.of 的无序迭代）。 */
+    private static final List<String> PALETTE_ORDERED = List.of(
             "黑", "白", "灰", "米", "藏青", "牛仔蓝", "棕", "红", "粉", "黄", "绿", "紫");
+
+    private static final Set<String> PALETTE = Set.copyOf(PALETTE_ORDERED);
 
     /** 万能色：与任意色搭配都不出错，推荐时排在最前。 */
     private static final Set<String> UNIVERSAL = Set.of("黑", "白", "米", "灰", "藏青", "牛仔蓝");
@@ -67,9 +70,14 @@ public final class ColorHarmony {
         return colorName != null && PALETTE.contains(colorName.trim());
     }
 
-    /** 调色板（包级可见，供测试枚举对称性）。 */
-    static Set<String> palette() {
+    /** 调色板（供测试枚举对称性与设置页选择器）。 */
+    public static Set<String> palette() {
         return PALETTE;
+    }
+
+    /** 调色板固定顺序（设置页主色选择器用）。 */
+    public static List<String> paletteInOrder() {
+        return PALETTE_ORDERED;
     }
 
     /** 该色的完整配对列表（包级可见）；未知色返回空列表。 */

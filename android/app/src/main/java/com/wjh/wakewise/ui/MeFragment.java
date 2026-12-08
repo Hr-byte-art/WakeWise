@@ -63,6 +63,7 @@ public class MeFragment extends Fragment {
                              @Nullable Bundle savedInstanceState) {
         binding = FragmentMeBinding.inflate(inflater, container, false);
         binding.btnHomeAddress.setOnClickListener(v -> promptHomeAddress());
+        binding.btnMainColor.setOnClickListener(v -> promptMainColor());
         binding.btnCity.setOnClickListener(v -> promptCity());
         binding.btnSettings.setOnClickListener(v -> {
             if (getActivity() instanceof MainActivity main) {
@@ -211,6 +212,8 @@ public class MeFragment extends Fragment {
         String levelText = levels[level];
         int paren = levelText.indexOf('（');
         binding.txtAutomation.setText(paren > 0 ? levelText.substring(0, paren) : levelText);
+        binding.txtMainColorValue.setText(profile.getMainColor() == null || profile.getMainColor().isBlank()
+                ? getString(R.string.me_row_main_color_sub) : profile.getMainColor());
         currentHomeAddress = profile.getHomeAddress();
         binding.txtCityValue.setText(profile.getCity() == null || profile.getCity().isBlank()
                 ? getString(R.string.me_row_city_sub)
@@ -227,6 +230,53 @@ public class MeFragment extends Fragment {
             case CONSERVATIVE -> getString(R.string.me_risk_conservative);
             case SLEEP_FIRST -> getString(R.string.me_risk_sleep_first);
         };
+    }
+
+    /** 常穿主色设置：单选对话框（调色板 + 不设置）；保存后穿搭卡片多一行配色提示。 */
+    private void promptMainColor() {
+        java.util.List<String> colors =
+                com.wjh.wakewise.core.weather.ColorHarmony.paletteInOrder();
+        String[] labels = new String[colors.size() + 1];
+        for (int i = 0; i < colors.size(); i++) {
+            labels[i] = colors.get(i);
+        }
+        labels[colors.size()] = getString(R.string.me_main_color_none);
+        com.wjh.wakewise.core.model.UserProfile current =
+                Wiring.get(requireContext()).loadProfile(requireContext());
+        int checked = colors.indexOf(current.getMainColor());
+        if (checked < 0) {
+            checked = colors.size(); // 未设置时预选「不设置」
+        }
+        int noneIndex = colors.size();
+        int[] selected = {checked};
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.me_main_color_dialog_title)
+                .setSingleChoiceItems(labels, checked, (d, which) -> selected[0] = which)
+                .setPositiveButton(R.string.confirm, (d, w) -> saveMainColor(
+                        selected[0] == noneIndex ? null : colors.get(selected[0])))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /** 主色落库：写回画像；不触发天气重拉（配色不依赖天气，首页下次进入即生效）。 */
+    private void saveMainColor(String mainColor) {
+        Async.run(() -> {
+            Wiring wiring = Wiring.get(requireContext());
+            com.wjh.wakewise.core.model.UserProfile profile = wiring.loadProfile(requireContext());
+            profile.setMainColor(mainColor);
+            wiring.saveProfile(requireContext(), profile);
+            Async.main(() -> {
+                if (binding == null) {
+                    return;
+                }
+                binding.txtMainColorValue.setText(mainColor == null
+                        ? getString(R.string.me_row_main_color_sub) : mainColor);
+                Toast.makeText(requireContext(),
+                        mainColor == null ? getString(R.string.me_main_color_cleared)
+                                : getString(R.string.me_main_color_saved, mainColor),
+                        Toast.LENGTH_SHORT).show();
+            });
+        });
     }
 
     /** 城市设置：天气数据的位置来源；保存后触发本地重排（刷新天气快照）。 */
@@ -474,7 +524,9 @@ public class MeFragment extends Fragment {
                 address.ifPresent(profile::setHomeAddress);
             }
             wiring.saveProfile(requireContext(), profile);
-            currentHomeAddress = profile.getHomeAddress();
+            binding.txtMainColorValue.setText(profile.getMainColor() == null || profile.getMainColor().isBlank()
+                ? getString(R.string.me_row_main_color_sub) : profile.getMainColor());
+        currentHomeAddress = profile.getHomeAddress();
             Async.main(() -> {
                 if (binding == null) {
                     return;
@@ -495,7 +547,9 @@ public class MeFragment extends Fragment {
             profile.setHomeLng(null);
             profile.setHomeLat(null);
             wiring.saveProfile(requireContext(), profile);
-            currentHomeAddress = profile.getHomeAddress();
+            binding.txtMainColorValue.setText(profile.getMainColor() == null || profile.getMainColor().isBlank()
+                ? getString(R.string.me_row_main_color_sub) : profile.getMainColor());
+        currentHomeAddress = profile.getHomeAddress();
             Async.main(() -> {
                 if (binding == null) {
                     return;
