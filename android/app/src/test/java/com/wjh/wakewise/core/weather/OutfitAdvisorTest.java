@@ -102,6 +102,25 @@ public class OutfitAdvisorTest {
     }
 
     @Test
+    public void sportOccasionSwapsShoesAndTips() {
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0), null, null, "SPORT");
+        assertThat(r.summary().split(" · ")).hasSize(3);
+        assertThat(r.summary()).endsWith("运动鞋");
+        assertThat(texts(r)).anyMatch(t -> t.contains("运动场合"));
+    }
+
+    @Test
+    public void commuteOccasionAddsTipAndUnknownIsNoop() {
+        OutfitAdvisor.Result commute = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0), null, null, "COMMUTE");
+        assertThat(texts(commute)).anyMatch(t -> t.contains("通勤场合"));
+
+        OutfitAdvisor.Result unknown = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0), null, null, "PARTY");
+        OutfitAdvisor.Result plain = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0));
+        assertThat(unknown.summary()).isEqualTo(plain.summary());
+        assertThat(unknown.items()).containsExactlyElementsOf(plain.items());
+    }
+
+    @Test
     public void comparesWithYesterdayBeyondTwoDegrees() {
         // 今天体感 12，昨天 16 → 冷 4℃
         OutfitAdvisor.Result colder = OutfitAdvisor.advise(weather(15, 12, 0, 0, 0, 0), 16.0);

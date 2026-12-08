@@ -72,7 +72,7 @@ public final class LocalMorningBrief {
         // 1.5 穿搭建议（天气可用时；纯函数，无额外网络；昨日均值可能为 null，跳过昨对比）
         if (risk != null && risk.available()) {
             dto.outfit = com.wjh.wakewise.core.weather.OutfitAdvisor.advise(
-                    risk, previous, user.getMainColor());
+                    risk, previous, user.getMainColor(), user.getOccasion());
             // 穿搭理由：拉天气路径才调生成器（含 LLM）；只读缓存路径复用缓存/模板现算，不打网络
             dto.outfitReasonsKey = reasonsKey(risk, user.getMainColor());
             if (pullWeather) {

@@ -57,6 +57,14 @@ public final class OutfitAdvisor {
      * @param mainColor 用户常穿主色（调色板中文名）；null/空白/未知色跳过配色项。
      */
     public static Result advise(WeatherRisk weather, Double previousDayApparentC, String mainColor) {
+        return advise(weather, previousDayApparentC, mainColor, null);
+    }
+
+    /**
+     * @param occasion 场合代码：COMMUTE（通勤）/ SPORT（运动）；null/日常/未知按无场合处理。
+     */
+    public static Result advise(WeatherRisk weather, Double previousDayApparentC, String mainColor,
+                                String occasion) {
         if (weather == null || !weather.available()) {
             return Result.unavailable();
         }
@@ -154,7 +162,20 @@ public final class OutfitAdvisor {
             }
         }
 
-        return new Result(clothing.title, clothing.summary, items);
+        // 场合调整：运动换鞋段+透气提示；通勤加仪表提示；其余（含未知）不改变建议
+        String summary = clothing.summary;
+        if ("SPORT".equals(occasion)) {
+            String[] segments = summary.split(" · ");
+            if (segments.length == 3) {
+                segments[2] = "运动鞋";
+                summary = String.join(" · ", segments);
+            }
+            items.add(new Advice(KIND_TIP, "运动场合：穿透气速干，鞋选抓地款"));
+        } else if ("COMMUTE".equals(occasion)) {
+            items.add(new Advice(KIND_TIP, "通勤场合：外套选利落防风款，注意仪表整洁"));
+        }
+
+        return new Result(clothing.title, summary, items);
     }
 
     /**
