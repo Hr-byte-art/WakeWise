@@ -94,7 +94,9 @@ public class OutfitAdvisorTest {
     public void colorAdviceDoesNotReorderExistingKinds() {
         OutfitAdvisor.Result with = OutfitAdvisor.advise(weather(3, 3, 30, 55, 0.4, 2), null, "藏青");
         List<String> kinds = with.items().stream().map(OutfitAdvisor.Advice::kind).toList();
-        // 风→雨→层的相对顺序保持
+        // 风→雨→层的相对顺序保持（先断言存在，防 indexOf=-1 假绿）
+        assertThat(kinds).contains(OutfitAdvisor.KIND_WIND, OutfitAdvisor.KIND_RAIN,
+                OutfitAdvisor.KIND_LAYER);
         assertThat(kinds.indexOf(OutfitAdvisor.KIND_WIND)).isLessThan(kinds.indexOf(OutfitAdvisor.KIND_RAIN));
         assertThat(kinds.indexOf(OutfitAdvisor.KIND_RAIN)).isLessThan(kinds.indexOf(OutfitAdvisor.KIND_LAYER));
     }

@@ -212,8 +212,10 @@ public class MeFragment extends Fragment {
         String levelText = levels[level];
         int paren = levelText.indexOf('（');
         binding.txtAutomation.setText(paren > 0 ? levelText.substring(0, paren) : levelText);
-        binding.txtMainColorValue.setText(profile.getMainColor() == null || profile.getMainColor().isBlank()
-                ? getString(R.string.me_row_main_color_sub) : profile.getMainColor());
+        String mainColorShown = profile.getMainColor() == null ? null : profile.getMainColor().trim();
+        binding.txtMainColorValue.setText(mainColorShown == null || mainColorShown.isBlank()
+                        || !com.wjh.wakewise.core.weather.ColorHarmony.known(mainColorShown)
+                ? getString(R.string.me_row_main_color_sub) : mainColorShown);
         currentHomeAddress = profile.getHomeAddress();
         binding.txtCityValue.setText(profile.getCity() == null || profile.getCity().isBlank()
                 ? getString(R.string.me_row_city_sub)
@@ -243,7 +245,8 @@ public class MeFragment extends Fragment {
         labels[colors.size()] = getString(R.string.me_main_color_none);
         com.wjh.wakewise.core.model.UserProfile current =
                 Wiring.get(requireContext()).loadProfile(requireContext());
-        int checked = colors.indexOf(current.getMainColor());
+        int checked = colors.indexOf(current.getMainColor() == null
+                ? null : current.getMainColor().trim());
         if (checked < 0) {
             checked = colors.size(); // 未设置时预选「不设置」
         }

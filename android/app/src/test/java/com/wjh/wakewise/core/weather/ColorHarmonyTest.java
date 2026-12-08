@@ -34,6 +34,16 @@ public class ColorHarmonyTest {
     }
 
     @Test
+    public void noClashPairAnywhereInPalette() {
+        // 全调色板扫描经典冷暖对撞对（双向都不能出现）
+        String[][] clashes = {{"红", "绿"}, {"红", "紫"}, {"黄", "绿"}, {"黄", "紫"}, {"绿", "紫"}, {"绿", "粉"}};
+        for (String[] pair : clashes) {
+            assertThat(ColorHarmony.suggestAll(pair[0])).doesNotContain(pair[1]);
+            assertThat(ColorHarmony.suggestAll(pair[1])).doesNotContain(pair[0]);
+        }
+    }
+
+    @Test
     public void suggestionsNeverCrossWarmColdClash() {
         assertThat(ColorHarmony.suggestAll("红")).doesNotContain("绿", "紫");
         assertThat(ColorHarmony.suggestAll("黄")).doesNotContain("紫", "绿");
