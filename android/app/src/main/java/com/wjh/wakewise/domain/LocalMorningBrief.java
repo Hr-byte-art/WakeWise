@@ -71,7 +71,8 @@ public final class LocalMorningBrief {
         dto.previousApparentC = previous;
         // 2.5 穿搭建议（天气可用时；纯函数，无额外网络；昨日均值可能为 null，跳过昨对比）
         if (risk != null && risk.available()) {
-            dto.outfit = com.wjh.wakewise.core.weather.OutfitAdvisor.advise(risk, previous);
+            dto.outfit = com.wjh.wakewise.core.weather.OutfitAdvisor.advise(
+                    risk, previous, user.getMainColor());
         }
         dto.weatherRisk = risk;
         // 3. 明日首个日程（本地 CalendarProvider，增强链路）

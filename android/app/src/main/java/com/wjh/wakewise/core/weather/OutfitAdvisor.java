@@ -35,6 +35,8 @@ public final class OutfitAdvisor {
     public static final String KIND_TIP = "TIP";
     /** 分层结构：贴身层 / 中间层 / 外层（仅在有叠穿时输出）。 */
     public static final String KIND_LAYER = "LAYER";
+    /** 主色配色（排在所有提示之后；只有用户设了常穿主色时才输出）。 */
+    public static final String KIND_COLOR = "COLOR";
 
     private OutfitAdvisor() {
     }
@@ -48,6 +50,13 @@ public final class OutfitAdvisor {
      *                             由 Open-Meteo 48 小时响应算出，属增强信息，缺失不影响其余建议。
      */
     public static Result advise(WeatherRisk weather, Double previousDayApparentC) {
+        return advise(weather, previousDayApparentC, null);
+    }
+
+    /**
+     * @param mainColor 用户常穿主色（调色板中文名）；null/空白/未知色跳过配色项。
+     */
+    public static Result advise(WeatherRisk weather, Double previousDayApparentC, String mainColor) {
         if (weather == null || !weather.available()) {
             return Result.unavailable();
         }
@@ -119,6 +128,15 @@ public final class OutfitAdvisor {
                 items.add(new Advice(KIND_TIP, diff < 0
                         ? "比昨天冷 " + abs + "℃，加件外套"
                         : "比昨天暖 " + abs + "℃，可少穿一层"));
+            }
+        }
+
+        // 6. 主色配色（排在最后：小组件取"第一条非衣着项"不受影响；无主色静默跳过）
+        if (mainColor != null && !mainColor.isBlank() && ColorHarmony.known(mainColor)) {
+            java.util.List<String> matches = ColorHarmony.suggest(mainColor);
+            if (!matches.isEmpty()) {
+                items.add(new Advice(KIND_COLOR,
+                        "「" + mainColor.trim() + "」可配：" + String.join("、", matches)));
             }
         }
 

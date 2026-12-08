@@ -171,7 +171,7 @@
 | **P0** | 把 `OutfitAdvisor` 从"单层温度档"升级为**分层 + 温差**规则 | `what_to_wear/recommend.ts` 的三基准 + 温差/变暖变冷提示 | ✅ **已落地（2026-12-07，零迁移）**：分层 + 成套一行 + 与昨天对比；「白天最高 vs 早晚最低」需快照全天字段，留二期 |
 | **P0** | 文案分级对齐**官方穿衣指数措辞**（炎热/热/舒适/…/严寒） | QX/T 385 + 和风天气 8 级文案 | ✅ **已落地（2026-12-07）**：7→8 档并补边界测试 |
 | **P1** | 每套建议补 **1–3 条"为什么"/搭配要点** | `fashion-skill/outfit-builder.md` 的侧栏结构；`shimmer-strip/OUTFIT_RULES` 的 avoid/prefer | 新字段 `List<String> reasons`，卡片多一行；或走 LLM 生成（有降级） |
-| **P1** | 加**颜色协调**提示（如"深色外套配浅色内搭更稳"） | `shimmer-strip/colours.js` 的万能色/和谐表（注意修方向性 bug） | 新建 `ColorHarmony.java` 纯函数 ~80 行，无需引入库 |
+| **P1** | 加**颜色协调**提示（如"深色外套配浅色内搭更稳"） | `shimmer-strip/colours.js` 的万能色/和谐表（注意修方向性 bug） | ✅ **已落地（2026-12-07）**：`ColorHarmony` 纯函数（双向登记修方向性 bug）+ 我的页选常穿主色 + 卡片尾部一行配色建议；零迁移 |
 | **P2** | 场合维度（通勤/运动/休闲） | `fashion-skill` 场合模板；`OutfitOracle` 的场合输入 | 需 UI 加选择，牵动首页/编辑页 |
 | **P2** | "我的衣橱"（拍照/录入 → 从自己有的里挑） | `what_to_wear` 的 fallback/better 语义、`clothesmate` 的端侧抠图 | 大功能，需 Room 新表 + 抠图模型（U²-Net），单独立项 |
 | **P3** | LLM 个性化理由 + 行为学习沉淀"穿搭公式" | `fashion-skill/formulas.md` 与现有 `BehaviorLearning` 同构 | 依赖 P1，且需埋"今天这套穿了吗"的反馈入口 |
