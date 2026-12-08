@@ -22,7 +22,16 @@ public record WeatherRisk(
         /** 晨间最大紫外线指数（0-11+）；缺测为 0。 */
         double uvIndex,
         /** 晨间平均相对湿度（%）；缺测为 0。 */
-        double humidity) {
+        double humidity,
+        /** 全天最高体感（℃）；无全天数据时为 DAY_MISSING。 */
+        double dayMaxApparentC,
+        /** 全天最低体感（℃）；无全天数据时为 DAY_MISSING。 */
+        double dayMinApparentC,
+        /** 晚间（19:00 起）平均体感（℃）；无全天数据时为 DAY_MISSING。 */
+        double eveningApparentC) {
+
+    /** 全天画像缺测哨兵（旧构造/旧缓存）。 */
+    public static final double DAY_MISSING = 999.0;
 
     public static final String LEVEL_NONE = "NONE";
     public static final String LEVEL_LIGHT = "LIGHT";
@@ -30,14 +39,15 @@ public record WeatherRisk(
     public static final String LEVEL_HEAVY = "HEAVY";
 
     public static WeatherRisk unavailable() {
-        return new WeatherRisk(false, LEVEL_NONE, 0, 0, 0, null, null, 0.0, 0, 0, 0, 0, 0);
+        return new WeatherRisk(false, LEVEL_NONE, 0, 0, 0, null, null, 0.0, 0, 0, 0, 0, 0,
+                DAY_MISSING, DAY_MISSING, DAY_MISSING);
     }
 
     /** 兼容旧调用点的八参构造：体感/风力/UV/湿度缺省。 */
     public WeatherRisk(boolean available, String level, double precipProbability, double precipMm,
                        double temperatureC, Integer weatherCode, String alertLevel, double qualityScore) {
         this(available, level, precipProbability, precipMm, temperatureC, weatherCode, alertLevel,
-                qualityScore, temperatureC, 0, 0, 0, 0);
+                qualityScore, temperatureC, 0, 0, 0, 0, DAY_MISSING, DAY_MISSING, DAY_MISSING);
     }
 
     /** 十一参兼容构造（UV/湿度缺省）。 */
@@ -45,7 +55,23 @@ public record WeatherRisk(
                        double temperatureC, Integer weatherCode, String alertLevel, double qualityScore,
                        double apparentTemperatureC, double windSpeedKmh, double windGustKmh) {
         this(available, level, precipProbability, precipMm, temperatureC, weatherCode, alertLevel,
-                qualityScore, apparentTemperatureC, windSpeedKmh, windGustKmh, 0, 0);
+                qualityScore, apparentTemperatureC, windSpeedKmh, windGustKmh, 0, 0,
+                DAY_MISSING, DAY_MISSING, DAY_MISSING);
+    }
+
+    /** 是否有完整全天画像（最高/最低/晚间体感齐全）。 */
+    public boolean hasDayProfile() {
+        return dayMaxApparentC < 900 && dayMinApparentC < 900 && eveningApparentC < 900;
+    }
+
+    /** 十三参兼容构造（全天画像缺测）：旧调用点与旧测试回放用。 */
+    public WeatherRisk(boolean available, String level, double precipProbability, double precipMm,
+                       double temperatureC, Integer weatherCode, String alertLevel, double qualityScore,
+                       double apparentTemperatureC, double windSpeedKmh, double windGustKmh,
+                       double uvIndex, double humidity) {
+        this(available, level, precipProbability, precipMm, temperatureC, weatherCode, alertLevel,
+                qualityScore, apparentTemperatureC, windSpeedKmh, windGustKmh, uvIndex, humidity,
+                DAY_MISSING, DAY_MISSING, DAY_MISSING);
     }
 
     /** 紫外线等级：0-2 低 / 3-5 中 / 6-7 高 / 8+ 很高。 */

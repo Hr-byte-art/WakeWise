@@ -120,6 +120,34 @@ public class OutfitAdvisorTest {
                 .noneMatch(t -> t.contains("比昨天"));
     }
 
+    private WeatherRisk dayProfile(double feels, double dayMax, double dayMin, double evening) {
+        return new WeatherRisk(true, WeatherRisk.LEVEL_NONE, 0, 0, feels, 0, null, 0.95,
+                feels, 0, 0, 0, 0, dayMax, dayMin, evening);
+    }
+
+    @Test
+    public void largeDaySwingWithLayersSuggestsSheddingAtNoon() {
+        // 晨间体感 12（有外套层）+ 白天最高 26 → 温差 14℃ 提示中午脱外套
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(dayProfile(12, 26, 12, 16));
+        assertThat(texts(r)).anyMatch(t -> t.contains("中午可脱外套"));
+    }
+
+    @Test
+    public void eveningDropSuggestsEveningJacket() {
+        // 白天最高 25、晚间 17（降 8℃ 且 <19）→ 晚归带外套
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(dayProfile(22, 25, 14, 17));
+        assertThat(texts(r)).anyMatch(t -> t.contains("晚归"));
+    }
+
+    @Test
+    public void smallSwingAndWarmEveningGiveNoDayTips() {
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(dayProfile(22, 24, 18, 21));
+        assertThat(texts(r)).noneMatch(t -> t.contains("中午可脱外套") || t.contains("晚归"));
+        // 无全天画像（旧构造）不产生这两条
+        assertThat(texts(OutfitAdvisor.advise(weather(12, 12, 0, 0, 0, 0))))
+                .noneMatch(t -> t.contains("中午可脱外套") || t.contains("晚归"));
+    }
+
     @Test
     public void unavailableWeatherWithHistoryStillUnavailable() {
         assertThat(OutfitAdvisor.advise(WeatherRisk.unavailable(), 15.0).available()).isFalse();

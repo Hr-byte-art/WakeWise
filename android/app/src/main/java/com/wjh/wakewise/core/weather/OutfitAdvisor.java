@@ -120,6 +120,20 @@ public final class OutfitAdvisor {
             items.add(new Advice(KIND_TIP, "有强天气预警，出门前再确认一次天气"));
         }
 
+        // 4.5 全天画像：昼夜温差（中午脱外套）与晚归降温（需快照全天字段，缺测跳过）
+        if (weather.hasDayProfile()) {
+            double swing = weather.dayMaxApparentC() - weather.dayMinApparentC();
+            if (swing >= 10 && !clothing.layers.isEmpty()) {
+                items.add(new Advice(KIND_TIP, String.format(Locale.US,
+                        "昼夜温差 %.0f℃（最高 %.0f℃），中午可脱外套", swing, weather.dayMaxApparentC())));
+            }
+            if (weather.eveningApparentC() <= weather.dayMaxApparentC() - 5
+                    && weather.eveningApparentC() < 19) {
+                items.add(new Advice(KIND_TIP, String.format(Locale.US,
+                        "晚间体感降到 %.0f℃，晚归记得带件外套", weather.eveningApparentC())));
+            }
+        }
+
         // 5. 与昨天对比（差 ≥2℃ 才提示；无历史静默跳过；放在最后不影响小组件取"第一条非衣着项"）
         if (previousDayApparentC != null) {
             double diff = feels - previousDayApparentC;
