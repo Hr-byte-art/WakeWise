@@ -121,6 +121,36 @@ public class OutfitAdvisorTest {
     }
 
     @Test
+    public void ownedShoesCustomizeSummarySegment() {
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0), null, null, null,
+                List.of(new OutfitAdvisor.OwnedItem("SHOES", "白")));
+        assertThat(r.summary()).endsWith("白色鞋");
+
+        // 运动场合优先于衣橱鞋
+        OutfitAdvisor.Result sport = OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0), null, null, "SPORT",
+                List.of(new OutfitAdvisor.OwnedItem("SHOES", "白")));
+        assertThat(sport.summary()).endsWith("运动鞋");
+
+        // 空衣橱 = 旧行为零回归
+        assertThat(OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0), null, null, null, List.of()).summary())
+                .isEqualTo(OutfitAdvisor.advise(weather(15, 15, 0, 0, 0, 0)).summary());
+    }
+
+    @Test
+    public void ownedMatchingColorMakesColorAdviceConcrete() {
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(weather(3, 3, 0, 0, 0, 0), null, "藏青", null,
+                List.of(new OutfitAdvisor.OwnedItem("BOTTOM", "白")));
+        assertThat(texts(r)).anyMatch(t -> t.contains("衣橱") && t.contains("白") && t.contains("下装"));
+    }
+
+    @Test
+    public void missingOuterInWardrobeAddsGapTip() {
+        OutfitAdvisor.Result r = OutfitAdvisor.advise(weather(12, 12, 0, 0, 0, 0), null, null, null,
+                List.of(new OutfitAdvisor.OwnedItem("TOP", "灰")));
+        assertThat(texts(r)).anyMatch(t -> t.contains("还没有外套"));
+    }
+
+    @Test
     public void comparesWithYesterdayBeyondTwoDegrees() {
         // 今天体感 12，昨天 16 → 冷 4℃
         OutfitAdvisor.Result colder = OutfitAdvisor.advise(weather(15, 12, 0, 0, 0, 0), 16.0);
