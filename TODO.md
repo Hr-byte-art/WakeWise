@@ -66,6 +66,8 @@
   - [ ] **响铃时未连 WiFi 的降级路径**：纯手动打卡照常（红线复验）
   - [x] **CurrentSsidProbe 在 API≥31 无定位权限时能否拿到真实 SSID**（2026-12-09 实测答案：**不能**——一加 Android 16 上 `getTransportInfo().getSSID()` 返回 `<unknown ssid>` 被系统遮蔽；有 FINE 权限时回落 `WifiManager.getConnectionInfo()` 老读法才拿得到。已修探针加该回落（`3203dd1`）。**结论：家门口/到达判定的 SSID 匹配依赖 FINE 权限**，与"不申请 FINE"的原设计冲突——见下方待办）
 
+**明日待办：真机端到端复验（2026-12-10）**——① **先重启手机**（今天被 ColorOS elapsed 时钟怪象卡住：闹钟 `whenElapsed` 被记成 +20775 天未来值，RTC 已过也不投递；设备 22 天未重启，疑 elapsed 基准污染）；② 建闹钟→响铃→关闭→看 DepartureTrackerService 是否启动、通知是否出现、家 SSID 是否自动学习；③ 断 WiFi 45 秒看是否自动报 `USER_LEFT_HOME`（走真机 WiFi，不摆库）；④ 连目的地 WiFi 看 `USER_ARRIVED`；⑤ 攒够 5 组看 `behavior_learning` 出 `ALARM:<id>` 段的 `COMMUTE_DURATION`；⑥ 顺带复验 `RingtoneService` 双 player 修复（构造双 FIRE，确认只有 1 个 player、关闭后音频 `0 tracks active`）；⑦ `WifiNetworkSpecifier` 到达侧在 ColorOS 是否放行（最高优先的旧项）。
+
 **FINE 权限策略已落地（2026-12-09，`d417b8e`，A 方案）**：无定位权限时 `DepartureTrackerService.start` 直接不启动（读不到家 SSID 就别空转），「我的」页出门检测卡片显示「未启用 + 点此开启」并可一键申请系统权限。不做「任意 WiFi 断开即出门」的降级——客厅走动/双频切换会被误判为出门、污染样本。真机已验证三态流转（撤销→未启用→点提示→系统弹窗→已启用）。
 
 **学习粒度修正（2026-12-09，`cec4b2e` + `633fa9a`）**：用户指出「一个 App 一套学习、只有一个闹钟能用」的问题。修正为——
@@ -78,7 +80,7 @@
 
 **真机走查新发现（2026-12-09，待修）**：
 - **出门/到达判定需要 FINE 权限（设计前提要改）**：原设计按「出门侧不读 SSID、只监听网络断连」实现，但服务里判断"断的是不是家网"要靠 `CurrentSsidProbe`——实测该探针在 Android 16 无 FINE 权限时拿不到 SSID。故 `DepartureTrackerService` 的 SSID 匹配实际依赖 FINE 权限；而 FINE 现在只为「附近 WiFi 选择」申请（用户可能拒绝）。需定策略：要么服务在无 FINE 时退化为「任意 WiFi 断开 45s 即算出门」（噪声更大，家附近其他 WiFi 断开会误报），要么引导用户为检测功能授予 FINE。设计文档需同步修正
-- **`RingtoneService` 双 player 泄漏疑似 bug（关不掉的铃）**：验证中两条布防 FIRE（基线兜底 + 计划布防）同时投递时，音频日志见同进程创建**两个** `MediaPlayer`（piid 52447/52455，均 USAGE_ALARM started）。用户点关闭后只停了一个（52455 10s 内 stopped），另一个（52447）持续播放约 2 分钟直到再干预/force-stop。推测：`RingtoneService.player` 是单成员变量，二次 `startRinging` 覆盖引用后 `stopRinging()` 只能停最后一个，前一个泄漏。真实用户单条布防不触发，但「宁可多响不可不响」的兜底设计会让双布防场景偶发——需修（如在 `startRinging` 前 stop 并 release 已有 player，或维护 player 集合）。未复现脚本验证，待构造单测或真机复现
+- ~~**`RingtoneService` 双 player 泄漏（关不掉的铃）**~~ **已修（2026-12-09，`6685a78`）**：真机事故根因确认——两条布防 FIRE 同时投递时二次进入 `startRinging`，`player = new MediaPlayer()` 覆盖成员引用致前一个实例泄漏，`stopRinging()` 只停得了最后一个。修复：抽 `releasePlayer()`（幂等），`startSound()` 入口先释放再创建；`stopRinging`/`onDestroy` 统一走它。**真机复验待跑**（需构造双 FIRE 场景：模拟两条布防同时投递，确认音频日志只有 1 个 player 且关闭后 `0 tracks active`）
 - **家地址 geocode 无城市限定会解析到异地**：`CachedEtaSource.resolveOrigin` 走 `client.geocode(homeAddress, key)` 未传 `city`，输入拼音/短地名「中关村」时高德首选宁夏中卫同名村（105.17,37.49），ETA 838 分钟异常。`MeFragment` 的 POI 搜索选点路径会把坐标直接落库不受影响；纯手填文本路径有风险，评估是否传 `user.getCity()` 限定
 - **`AMAP_KEY` 已配好**（用户 key，存取于 `wakewise_byok_enc` 加密库，设置页显示"你的配置生效中"）；直调高德 API 复核 key 有效（北京中关村→北京西站驾车 61 分钟）。ETA 链路真机验证也已通过：重算后 `modelVersion=QUANTILE_V1+CAL(n=1)+ETA`、`traffic_cache` 落 AMAP 快照
 - [x] **LLM 个性化理由与穿搭公式沉淀（调研 P3）**（2026-12-08 简化版完成：首页「今天穿这套」写反馈（Room v9），同签名≥3 次命中公式时卡片提示「你的常穿公式」（纯计数，无正负情感分类）；LLM 个性化理由已由理由行基础版承担，公式联动润色未做）：依赖上面的「理由行」+ 新增"今天穿了什么"反馈入口；同一组合穿 ≥3 次且反馈正向就沉淀为个人"穿搭公式"（参考 `fashion-skill` formulas.md，与现有 `BehaviorLearning` 同构：用历史行为学个人规则，失败不影响主链路）
