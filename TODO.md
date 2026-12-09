@@ -56,14 +56,20 @@
 - [x] **「我的衣橱」（调研 P2 大功能，单独立项）**（2026-12-08 一期手动录入版完成：Room v9 衣橱表，我的页进衣橱页录入颜色+类别、可删除；建议从已有单品挑（鞋段具体化、配色落到已有单品、缺外套提示）。拍照抠图未做，后续迭代）：拍照/录入自己的单品（颜色/类别），推荐只从已有的里挑、没有的明确提示"缺一件"（参考 what_to_wear 的 fallback/better 语义、clothesmate 的端侧 U²-Net 抠图）；需 Room 新表 + 录入交互，量级最大
 - [~] **WiFi 判出门/到达（行为学习样本自动采集，Room v10）**（2026-12-09 立项，方案见 `docs/superpowers/specs/2026-12-09-wifi-departure-detection-design.md`）：把出门样本采集从手动打卡变成 WiFi 事件驱动——关闹钟时启动 `DepartureTrackerService` 前台服务（90min 上限），家 WiFi 断连 ≥45s 自动报 `USER_LEFT_HOME`（first-write-wins 幂等，手动优先）；API 31+ 连上指定公司 WiFi 记 `arrivedAt`（新事件 `USER_ARRIVED`，`setSsid` 在 ColorOS 的权限/拦截行为列为真机验证项）；`behavior_learning` 新增 `COMMUTE_DURATION` featureKey（实际通勤 ÷ 预估通勤比率收缩，≥5 样本，抄 PREP 作业）。SSID 配置走 SharedPreferences（家 SSID 手填为准 + 首次响铃自动学习兜底、公司 SSID 纯手填）。Room v10 破坏性迁移加 `wake_history.arrivedAt`。红线：任何 WiFi 判定失败/超时静默退回手动打卡。低版本（<31）只做出门。非目标：GPS geofence 兜底、多地点/多 WiFi、轨迹记录。
   **代码完成（2026-12-09，共 9 提交 `37211ab`..`d203eb7`，496 测试 0 失败 + assembleDebug 绿）**：Room v10 `arrivedAt` 列；`USER_ARRIVED` 事件（first-write-wins 状态迁移 + 编排器接线与 commute 样本端口）；`COMMUTE_SHRINK_V1` 比率校准（抄 PREP 作业，先验 P90=1.0、尾部归 `TRAVEL_P90_FACTOR`）；引擎 `+COMMUTE` 注入与 `baselineWakeAt` 通勤比率同口径（审查修复）；`DepartureTrackerService` 前台服务（specialUse，WiFi 断连判出门/连网判到达）；出门状态机（断连 45s，事件驱动纯函数）；SSID prefs 与我的页配置 UI（家/公司，手填可选）。
-  **真机验证清单（全部待跑，ColorOS 为准）**：
+  **真机验证清单（2026-12-09 一加 NE2210/ColorOS Android 16 首轮：3 项通过、1 项受阻、其余待跑）**：
+  - [x] **Room v10 破坏性迁移清库后闹钟重建布防**（2026-12-09 ✅：卸载重装后 `user_version=10`、`wake_history` 含 `arrivedAt` 列、PlanSyncWorker 正常读库布防，AlarmManager 见 `window=0` 精确 FIRE 布防。顺带修掉摆数据错误：`recurrence` 必须用 CSV（`MO,TU`）/空=每天，写 JSON 会让 Worker 抛异常 RETRY）
+  - [x] **`specialUse` 前台服务类型 ColorOS 是否放行**（2026-12-09 ✅ Manifest 编译核实：`foregroundServiceType=0x40000000` specialUse + `PROPERTY_SPECIAL_USE_FGS_SUBTYPE=departure-detection` + 权限齐；运行时服务启动因闹钟未真实投递未覆盖——见下方受阻项）
+  - [ ] **响铃后链路端到端（受阻，需重启设备后再跑）**：2026-12-09 首次尝试被 ColorOS elapsed 时钟怪象卡住——`setAlarmClock` 注册成功后，`dumpsys alarm` 中当次闹钟的 `whenElapsed` 被记成 +20775 天未来值（RTC 时刻已过、`nowELAPSED` 正常推进，同机其他应用闹钟正常投递），拨 RTC 时间无效（只改 RTC 不改 elapsed 基准），导致闹钟永不投递。设备已 22 天未重启，疑 elapsed 时钟状态污染。**下次验证先重启手机**。另：尝试期间拨手机系统时钟排查，最后已通过 `TIME_SET` 广播 + 联网同步恢复正常时间
   - [ ] **`setSsid` 替代路径在 ColorOS 的行为（最高优先）**：`WifiNetworkSpecifier` + `removeCapability(NET_CAPABILITY_INTERNET)` + `registerNetworkCallback` listen 语义三件套——已连公司网时到达 callback 是否补发 `onAvailable`（不补发则到达静默跳过，最坏情况）；全程不应弹系统 Wi-Fi 连接确认框；ColorOS 是否拦截 specifier 回调
-  - [ ] **`specialUse` 前台服务类型 ColorOS 是否放行**；前台通知「正在检测出门」实际观感（可划掉=放弃本轮自动判定，属预期交互）
   - [ ] **断连 45 秒实际听感**：家路由覆盖范围是否匹配（门内走动会不会误判出门、出了门 45s 是否够长）；顺带观察 onWifiUp 探针中途失效窗口——启动成功、中途探针失败不再喂 `WIFI_RECONNECTED` 时，45s 后是否误判出门
-  - [ ] **Room v10 破坏性迁移清库后闹钟重建布防**（同 v7/v9 先例：装新 APK 后重新评估 + PlanSyncWorker 补拉）
   - [ ] **≥5 组完整样本（出门+到达）后**：`behavior_learning` 出 `COMMUTE_DURATION` 行、新计划 modelVersion 含 `+COMMUTE(n=N)`
   - [ ] **响铃时未连 WiFi 的降级路径**：纯手动打卡照常（红线复验）
   - [ ] **CurrentSsidProbe 在 API≥31 无定位权限时能否拿到真实 SSID**：`getTransportInfo().getSSID()` 无精确定位权限的真实返回（官方宣称可拿到，实测定生死——决定家 SSID 自动学习兜底是否可用，拿不到则家 SSID 退化为纯手填）
+
+**真机走查新发现（2026-12-09，待修）**：
+- **`RingtoneService` 双 player 泄漏疑似 bug（关不掉的铃）**：验证中两条布防 FIRE（基线兜底 + 计划布防）同时投递时，音频日志见同进程创建**两个** `MediaPlayer`（piid 52447/52455，均 USAGE_ALARM started）。用户点关闭后只停了一个（52455 10s 内 stopped），另一个（52447）持续播放约 2 分钟直到再干预/force-stop。推测：`RingtoneService.player` 是单成员变量，二次 `startRinging` 覆盖引用后 `stopRinging()` 只能停最后一个，前一个泄漏。真实用户单条布防不触发，但「宁可多响不可不响」的兜底设计会让双布防场景偶发——需修（如在 `startRinging` 前 stop 并 release 已有 player，或维护 player 集合）。未复现脚本验证，待构造单测或真机复现
+- **家地址 geocode 无城市限定会解析到异地**：`CachedEtaSource.resolveOrigin` 走 `client.geocode(homeAddress, key)` 未传 `city`，输入拼音/短地名「中关村」时高德首选宁夏中卫同名村（105.17,37.49），ETA 838 分钟异常。`MeFragment` 的 POI 搜索选点路径会把坐标直接落库不受影响；纯手填文本路径有风险，评估是否传 `user.getCity()` 限定
+- **`AMAP_KEY` 已配好**（用户 key，存取于 `wakewise_byok_enc` 加密库，设置页显示"你的配置生效中"）；直调高德 API 复核 key 有效（北京中关村→北京西站驾车 61 分钟）。ETA 链路真机验证也已通过：重算后 `modelVersion=QUANTILE_V1+CAL(n=1)+ETA`、`traffic_cache` 落 AMAP 快照
 - [x] **LLM 个性化理由与穿搭公式沉淀（调研 P3）**（2026-12-08 简化版完成：首页「今天穿这套」写反馈（Room v9），同签名≥3 次命中公式时卡片提示「你的常穿公式」（纯计数，无正负情感分类）；LLM 个性化理由已由理由行基础版承担，公式联动润色未做）：依赖上面的「理由行」+ 新增"今天穿了什么"反馈入口；同一组合穿 ≥3 次且反馈正向就沉淀为个人"穿搭公式"（参考 `fashion-skill` formulas.md，与现有 `BehaviorLearning` 同构：用历史行为学个人规则，失败不影响主链路）
 
 - [x] **今日穿搭 · 出行提示**（2026-11-30，`4be7f00`）：Open-Meteo 扩体感/风速/阵风三字段，`OutfitAdvisor` 纯函数按体感 7 档给衣着建议 + 风力（蒲福 8 档）/降水/极端温度叠加提示；首页新增卡片。DB version 4（天气快照加三列）。107/107 绿
