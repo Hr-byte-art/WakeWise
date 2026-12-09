@@ -28,6 +28,7 @@ import com.wjh.wakewise.common.Async;
 import com.wjh.wakewise.core.travel.AmapClient;
 import com.wjh.wakewise.databinding.DialogHomeLocationBinding;
 import com.wjh.wakewise.databinding.FragmentMeBinding;
+import com.wjh.wakewise.domain.WifiPrefs;
 import com.wjh.wakewise.domain.Wiring;
 
 import java.math.BigDecimal;
@@ -41,6 +42,8 @@ import java.util.concurrent.TimeUnit;
  * 保存后主动触发一次本地重排（WAKE_AT 布防即时生效）。
  * 常驻地址：手动输入 + 定位选点（坐标无损保存；展示文本走高德逆地理
  * best-effort，未配 key 只存坐标不显示文本）。
+ * 出门检测：家/公司 WiFi SSID 手填（可选），失焦/离开页面即写回 WifiPrefs
+ * （trim 空串归 null 语义在 WifiPrefs 内部）。
  */
 public class MeFragment extends Fragment {
 
@@ -75,6 +78,19 @@ public class MeFragment extends Fragment {
         });
         binding.btnRecompute.setOnClickListener(v -> recomputeNow());
         binding.btnExactAlarm.setOnClickListener(v -> openExactAlarmSettings());
+        // SSID 失焦即写回：WifiPrefs 内部 trim、空串归 null，直接传原文本
+        binding.inputWifiHomeSsid.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus) {
+                WifiPrefs.setHomeSsid(requireContext(),
+                        binding.inputWifiHomeSsid.getText().toString());
+            }
+        });
+        binding.inputWifiWorkSsid.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus) {
+                WifiPrefs.setWorkSsid(requireContext(),
+                        binding.inputWifiWorkSsid.getText().toString());
+            }
+        });
         renderExactAlarmState();
         return binding.getRoot();
     }
@@ -195,6 +211,16 @@ public class MeFragment extends Fragment {
         renderExactAlarmState();
     }
 
+    @Override
+    public void onPause() {
+        super.onPause();
+        // 失焦兜底没走到（如直接切走页面）时把未落盘的 SSID 也写回
+        if (binding != null) {
+            WifiPrefs.setHomeSsid(requireContext(), binding.inputWifiHomeSsid.getText().toString());
+            WifiPrefs.setWorkSsid(requireContext(), binding.inputWifiWorkSsid.getText().toString());
+        }
+    }
+
     private void load() {
         com.wjh.wakewise.core.model.UserProfile profile =
                 Wiring.get(requireContext()).loadProfile(requireContext());
@@ -225,6 +251,13 @@ public class MeFragment extends Fragment {
                 ? getString(R.string.me_row_city_sub)
                 : profile.getCity());
         renderHomeAddress();
+        // 出门检测 SSID 回显（未配置显示空，hint 兜底）；正在编辑的字段不回灌，避免打断输入
+        if (!binding.inputWifiHomeSsid.hasFocus()) {
+            binding.inputWifiHomeSsid.setText(WifiPrefs.getHomeSsid(requireContext()));
+        }
+        if (!binding.inputWifiWorkSsid.hasFocus()) {
+            binding.inputWifiWorkSsid.setText(WifiPrefs.getWorkSsid(requireContext()));
+        }
     }
 
     private String riskLabel(com.wjh.wakewise.core.model.UserProfile.RiskPreference preference) {

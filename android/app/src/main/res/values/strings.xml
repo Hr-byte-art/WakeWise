@@ -222,6 +222,11 @@
     <string name="me_row_city_sub">决定天气数据位置</string>
     <string name="me_row_home_title">常驻地址（家）</string>
     <string name="me_row_home_sub">真实通勤时间的出发点</string>
+    <!-- 出门检测（家/公司 WiFi SSID，可选；DepartureTrackerService 按此判定出门/到达） -->
+    <string name="me_section_wifi">出门检测（可选）</string>
+    <string name="me_wifi_desc">填了会在闹钟关闭后自动检测出门/到达，不填则仅手动打卡</string>
+    <string name="me_wifi_home_hint">家里 WiFi 的名称（可选）</string>
+    <string name="me_wifi_work_hint">公司 WiFi 的名称（可选）</string>
     <string name="me_row_main_color_title">常穿主色</string>
     <string name="me_row_main_color_sub">穿搭卡片的配色参考，未设置时不显示</string>
     <string name="me_main_color_dialog_title">选择常穿的主色</string>
