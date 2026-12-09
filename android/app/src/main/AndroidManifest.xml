@@ -17,6 +17,9 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- 出门检测前台服务（WiFi 断连判出门）：targetSdk 34 起 specialUse 类型需要该权限。
+         若真机（ColorOS）拒绝 specialUse 类型，按真机验证结论改 connectedDevice 或降级 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
         android:name=".WakeWiseApp"
@@ -78,6 +81,18 @@
             android:name=".alarm.RingtoneService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- 出门检测前台服务：WiFi 断连 45s 判出门 / 连公司网判到达，90 分钟自动停。
+            PROPERTY_SPECIAL_USE_FGS_SUBTYPE 向系统说明 specialUse 用途（AOSP 语义）；
+            真机若拒 specialUse 属真机验证项（TODO），代码侧已做无类型降级兜底 -->
+        <service
+            android:name=".alarm.DepartureTrackerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="departure-detection" />
+        </service>
 
         <receiver
             android:name=".widget.OutfitWidgetProvider"

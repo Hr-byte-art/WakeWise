@@ -8,6 +8,8 @@ public class WakeWiseApp extends Application {
 
     public static final String CHANNEL_ALARM = "alarm_ring";
     public static final String CHANNEL_REMINDER = "leave_home_reminder";
+    /** 出门检测前台服务的常驻通知渠道：低优先级、无声，不与闹钟/提醒抢存在感。 */
+    public static final String CHANNEL_DEPARTURE = "departure_detection";
 
     @Override
     public void onCreate() {
@@ -40,5 +42,11 @@ public class WakeWiseApp extends Application {
                 getString(R.string.channel_reminder_name), NotificationManager.IMPORTANCE_DEFAULT);
         reminder.setDescription(getString(R.string.channel_reminder_desc));
         nm.createNotificationChannel(reminder);
+
+        NotificationChannel departure = new NotificationChannel(CHANNEL_DEPARTURE,
+                getString(R.string.channel_departure_name), NotificationManager.IMPORTANCE_LOW);
+        departure.setDescription(getString(R.string.channel_departure_desc));
+        departure.setShowBadge(false);
+        nm.createNotificationChannel(departure);
     }
 }

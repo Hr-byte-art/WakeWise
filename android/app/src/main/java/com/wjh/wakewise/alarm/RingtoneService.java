@@ -81,6 +81,7 @@ public class RingtoneService extends Service {
             LocalEventReporter.report(this, planId, "ALARM_DISMISSED");
             stopRinging();
             showLeftHomeNotification(planId);
+            startDepartureTracking(planId);
             return START_NOT_STICKY;
         }
         if (ACTION_SNOOZE.equals(action)) {
@@ -95,6 +96,7 @@ public class RingtoneService extends Service {
             LocalEventReporter.report(this, planId, "ALARM_DISMISSED");
             stopRinging();
             showLeftHomeNotification(planId);
+            startDepartureTracking(planId);
             return START_NOT_STICKY;
         }
         startRinging(intent);
@@ -171,6 +173,19 @@ public class RingtoneService extends Service {
                 .setTimeoutAfter(LEAVE_NOTIFICATION_TIMEOUT_MILLIS)
                 .build();
         nm.notify(NOTIFICATION_ID_LEAVE, notification);
+    }
+
+    /**
+     * 挂接点：关闹钟后顺带启动出门检测（WiFi 断连自动判出门，替代/增强手动打卡）。
+     * planId 为空时 tracker 内部直接跳过。整体吞 Throwable——这里若抛错（含类加载
+     * Error）绝不能影响已经完成的关闹钟主流程（红线：闹钟不能被出门检测拖死）。
+     */
+    private void startDepartureTracking(String planId) {
+        try {
+            DepartureTrackerService.start(this, planId);
+        } catch (Throwable ignored) {
+            // 出门检测挂接失败静默降级：手动打卡通知仍可用
+        }
     }
 
     private void startSound() {
