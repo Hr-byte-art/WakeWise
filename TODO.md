@@ -59,10 +59,11 @@
   **真机验证清单（全部待跑，ColorOS 为准）**：
   - [ ] **`setSsid` 替代路径在 ColorOS 的行为（最高优先）**：`WifiNetworkSpecifier` + `removeCapability(NET_CAPABILITY_INTERNET)` + `registerNetworkCallback` listen 语义三件套——已连公司网时到达 callback 是否补发 `onAvailable`（不补发则到达静默跳过，最坏情况）；全程不应弹系统 Wi-Fi 连接确认框；ColorOS 是否拦截 specifier 回调
   - [ ] **`specialUse` 前台服务类型 ColorOS 是否放行**；前台通知「正在检测出门」实际观感（可划掉=放弃本轮自动判定，属预期交互）
-  - [ ] **断连 45 秒实际听感**：家路由覆盖范围是否匹配（门内走动会不会误判出门、出了门 45s 是否够长）
+  - [ ] **断连 45 秒实际听感**：家路由覆盖范围是否匹配（门内走动会不会误判出门、出了门 45s 是否够长）；顺带观察 onWifiUp 探针中途失效窗口——启动成功、中途探针失败不再喂 `WIFI_RECONNECTED` 时，45s 后是否误判出门
   - [ ] **Room v10 破坏性迁移清库后闹钟重建布防**（同 v7/v9 先例：装新 APK 后重新评估 + PlanSyncWorker 补拉）
   - [ ] **≥5 组完整样本（出门+到达）后**：`behavior_learning` 出 `COMMUTE_DURATION` 行、新计划 modelVersion 含 `+COMMUTE(n=N)`
   - [ ] **响铃时未连 WiFi 的降级路径**：纯手动打卡照常（红线复验）
+  - [ ] **CurrentSsidProbe 在 API≥31 无定位权限时能否拿到真实 SSID**：`getTransportInfo().getSSID()` 无精确定位权限的真实返回（官方宣称可拿到，实测定生死——决定家 SSID 自动学习兜底是否可用，拿不到则家 SSID 退化为纯手填）
 - [x] **LLM 个性化理由与穿搭公式沉淀（调研 P3）**（2026-12-08 简化版完成：首页「今天穿这套」写反馈（Room v9），同签名≥3 次命中公式时卡片提示「你的常穿公式」（纯计数，无正负情感分类）；LLM 个性化理由已由理由行基础版承担，公式联动润色未做）：依赖上面的「理由行」+ 新增"今天穿了什么"反馈入口；同一组合穿 ≥3 次且反馈正向就沉淀为个人"穿搭公式"（参考 `fashion-skill` formulas.md，与现有 `BehaviorLearning` 同构：用历史行为学个人规则，失败不影响主链路）
 
 - [x] **今日穿搭 · 出行提示**（2026-11-30，`4be7f00`）：Open-Meteo 扩体感/风速/阵风三字段，`OutfitAdvisor` 纯函数按体感 7 档给衣着建议 + 风力（蒲福 8 档）/降水/极端温度叠加提示；首页新增卡片。DB version 4（天气快照加三列）。107/107 绿

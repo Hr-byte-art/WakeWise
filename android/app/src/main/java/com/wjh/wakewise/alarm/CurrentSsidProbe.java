@@ -17,7 +17,7 @@ import android.os.Build;
  * <ul>
  *   <li>API ≥ 31：{@code ConnectivityManager.getActiveNetwork()} +
  *       {@code NetworkCapabilities.getTransportInfo()} 判 {@link WifiInfo} 后调
- *       {@code ssid()}。该读法官方宣称无需精确定位权限即可拿到真实 SSID，但真实权限矩阵
+ *       {@code getSSID()}。该读法官方宣称无需精确定位权限即可拿到真实 SSID，但真实权限矩阵
  *       <b>待真机核实</b>——未核实前家 SSID 匹配可能拿不到（null），此时家 SSID 自动学习
  *       兜底退化为手填才生效。</li>
  *   <li>API &lt; 31：{@code WifiManager.getConnectionInfo().getSSID()}（该路径需要定位

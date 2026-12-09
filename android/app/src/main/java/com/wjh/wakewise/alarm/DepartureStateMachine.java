@@ -90,6 +90,8 @@ public final class DepartureStateMachine {
         }
 
         // 手动出门：任意状态转 LEFT，但不再报（手动已由触发方上报，幂等让先验保手动）
+        // 注：该分支当前无生产接线（TODO 待在 LeftHomeReceiver 桥接服务）。手动打卡后服务
+        // 空转至 90 分钟兜底收摊属已知无害行为（幂等保手动值）。
         if (event == Event.MANUAL_LEFT) {
             return new Result(State.LEFT, false, false);
         }

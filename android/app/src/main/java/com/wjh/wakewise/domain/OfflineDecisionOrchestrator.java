@@ -376,7 +376,15 @@ public class OfflineDecisionOrchestrator {
         }
     }
 
-    /** 重算通勤时长比率并 upsert（比率按各闹钟当前设定折算；任务 3 事件接线的空方法在此填充）。 */
+    /**
+     * 重算通勤时长比率并 upsert。
+     *
+     * <p><b>校准口径（已知限制）</b>：比率按闹钟的<b>手填</b>通勤分钟设定校准（{@code rule.getCommuteMinutes()}），
+     * 消费时引擎把该比率乘在"手填或 ETA 取更准者"的合并基数上——并非 spec 原文的"有 ETA 用 ETA、否则手填"。
+     * 取历史样本期的 ETA 快照做分母需按计划逐条回放，复杂度与收益不成比例，故先接受该口径：
+     * 比率是慢偏移系数，在手填基数上学得的慢偏移乘到 ETA 上方向正确（ETA 分支隐含同向偏差假设），
+     * 留待真机数据积累后再迭代。
+     */
     public void recalibrateCommuteDuration() {
         List<com.wjh.wakewise.core.history.WakeHistory> histories =
                 store.recentCommuteSamples(behaviorConfig.commuteMaxSamples());
