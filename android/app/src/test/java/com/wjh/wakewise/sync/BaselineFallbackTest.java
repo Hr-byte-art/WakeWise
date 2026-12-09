@@ -129,4 +129,38 @@ public class BaselineFallbackTest {
         OfflineDecisionOrchestrator.PlanRow edge = plan("PROPOSED", TARGET, NOW.minusSeconds(600));
         assertThat(PlanSyncWorker.stalePlanIds(List.of(edge), NOW.toEpochMilli())).isEmpty();
     }
+
+    // ------------------------------------------------------------------ 真机事故回归（2026-12-09 一加 NE2210）
+
+    @Test
+    public void expiredWakeTimeNeverArms() {
+        // 事故形态：08:14 评估产出唤醒时刻 08:13（已过）的计划，rearm 直接布防 → 秒响。
+        // 判定：唤醒时刻（recommendedAt，测试 helper=baseline+15min）<= now 的计划
+        // 不得进入补布防。基线取 NOW-30min → recommendedAt=NOW-15min，确在过去。
+        OfflineDecisionOrchestrator.PlanRow past = plan("DISPATCHING",
+                NOW.minusSeconds(1800), NOW.minusSeconds(3600));
+        assertThat(PlanSyncWorker.armablePlan(
+                List.of(past), NOW.toEpochMilli())).isEmpty();
+        // 未来时刻照常布防（baseline=NOW → recommendedAt=NOW+15min）
+        OfflineDecisionOrchestrator.PlanRow future = plan("DISPATCHING",
+                NOW, NOW.minusSeconds(3600));
+        assertThat(PlanSyncWorker.armablePlan(
+                List.of(future), NOW.toEpochMilli())).containsExactly(future.planId());
+    }
+
+    @Test
+    public void executedOrSupersededPlansMustDisarm() {
+        // 事故形态：计划已终结（EXECUTED/SUPERSEDED/REVERTED），布防行残留在
+        // AlarmManager 里 20 分钟后准时再响。判定：非活跃状态计划的 planId 列表
+        // 交由调用方撤防（删 scheduled_alarms 行 + AlarmScheduler.cancel）
+        OfflineDecisionOrchestrator.PlanRow executed = plan("EXECUTED",
+                NOW.minusSeconds(600), NOW.minusSeconds(3600));
+        OfflineDecisionOrchestrator.PlanRow superseded = plan("SUPERSEDED",
+                NOW.minusSeconds(600), NOW.minusSeconds(3600));
+        OfflineDecisionOrchestrator.PlanRow armed = plan("ARMED",
+                NOW.plusSeconds(3600), NOW.minusSeconds(3600));
+        assertThat(PlanSyncWorker.disposablePlanIds(
+                List.of(executed, superseded, armed))).containsExactlyInAnyOrder(
+                executed.planId(), superseded.planId());
+    }
 }

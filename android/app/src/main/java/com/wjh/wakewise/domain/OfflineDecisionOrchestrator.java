@@ -496,6 +496,8 @@ public class OfflineDecisionOrchestrator {
 
         List<PlanRow> findPlansByStatus(String status);
 
+        List<PlanRow> findRecentlyEndedPlans(long sinceMillis);
+
         List<PlanRow> findActivePlansByAlarmId(String alarmId);
 
         void insertPlan(PlanRow plan);

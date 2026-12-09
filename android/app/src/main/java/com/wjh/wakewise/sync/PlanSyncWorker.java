@@ -63,6 +63,7 @@ public class PlanSyncWorker extends Worker {
             scheduleFixedAlarms(context);
             rearmPendingPlans(context);
             scheduleBaselineFallback(context);
+            disarmEndedPlans(context);
             return Result.success();
         } catch (Exception e) {
             return Result.retry();
@@ -76,6 +77,7 @@ public class PlanSyncWorker extends Worker {
      */
     static void applyAllScheduling(Context context) {
         expireStalePlans(context);
+        disarmEndedPlans(context); // 终结计划残留布防（已关闭又响的根因）优先撤
         scheduleFixedAlarms(context);
         rearmPendingPlans(context);
         scheduleBaselineFallback(context);
@@ -164,6 +166,7 @@ public class PlanSyncWorker extends Worker {
                     fallback.wakeAtMillis(), fallback.targetAtMillis(), ScheduledAlarm.KIND_PLAN, false);
             store.scheduledAlarmDao().upsert(scheduled);
             AlarmScheduler.schedule(context, scheduled);
+            cancelSiblingArms(context, scheduled.planId, entity.id);
         }
     }
 
@@ -208,12 +211,77 @@ public class PlanSyncWorker extends Worker {
                 .toList();
     }
 
+    /**
+     * 可补布防的 DISPATCHING 计划（纯函数，可测）：剔除唤醒时刻已过的行。
+     * 2026-12-09 真机事故：08:14 评估产出唤醒 08:13（已过）的计划，直接布防过去时刻
+     * → setAlarmClock 立即触发秒响。过去时刻一律不进布防（由 expire 链路作废）。
+     */
+    static java.util.List<String> armablePlan(List<OfflineDecisionOrchestrator.PlanRow> pendingPlans,
+                                              long nowMillis) {
+        return pendingPlans.stream()
+                .filter(p -> p.recommendedAt().toEpochMilli() > nowMillis)
+                .map(OfflineDecisionOrchestrator.PlanRow::planId)
+                .toList();
+    }
+
+    /**
+     * 需撤防的计划 planId（纯函数，可测）：状态已终结（EXECUTED/SUPERSEDED/REVERTED）的行。
+     * 2026-12-09 真机事故：已关闭（EXECUTED）计划的旧布防 20 分钟后又准时响。
+     */
+    static java.util.List<String> disposablePlanIds(List<OfflineDecisionOrchestrator.PlanRow> plans) {
+        return plans.stream()
+                .filter(p -> {
+                    String st = p.status();
+                    return "EXECUTED".equals(st) || "SUPERSEDED".equals(st) || "REVERTED".equals(st);
+                })
+                .map(OfflineDecisionOrchestrator.PlanRow::planId)
+                .toList();
+    }
+
+    /** 终结计划的残留布防清理：删 scheduled_alarms 行 + cancel AlarmManager（近 3 天）。 */
+    static void disarmEndedPlans(Context context) {
+        Wiring wiring = Wiring.get(context);
+        LocalAlarmStore store = LocalAlarmStore.get(context);
+        long since = System.currentTimeMillis() - 3L * 24 * 60 * 60 * 1000;
+        for (String planId : disposablePlanIds(wiring.store.findRecentlyEndedPlans(since))) {
+            ScheduledAlarm cached = store.scheduledAlarmDao().findByPlanId(planId);
+            if (cached != null) {
+                AlarmScheduler.cancel(context, cached);
+                store.scheduledAlarmDao().delete(cached);
+            }
+        }
+    }
+
+    /**
+     * 同闹钟排他撤防：撤掉同 alarmId 的其它布防行（旧计划/兜底/多行残留）。
+     * 2026-12-09 真机事故：同一闹钟在 scheduled_alarms 留 5 条布防行，
+     * 只有部分被 cancel——旧布防到点照样响。
+     */
+    static void cancelSiblingArms(Context context, String planId, String alarmId) {
+        if (alarmId == null) {
+            return;
+        }
+        LocalAlarmStore store = LocalAlarmStore.get(context);
+        for (ScheduledAlarm other : store.scheduledAlarmDao().findByAlarmId(alarmId)) {
+            if (other.alarmId != null && other.alarmId.equals(alarmId)
+                    && !other.planId.equals(planId)) {
+                AlarmScheduler.cancel(context, other);
+                store.scheduledAlarmDao().delete(other);
+            }
+        }
+    }
+
     /** DISPATCHING 计划兜底补布防（幂等：时刻一致也重排一次自愈，理由同 scheduleFixedAlarms）。 */
     static void rearmPendingPlans(Context context) {
         Wiring wiring = Wiring.get(context);
         LocalAlarmStore store = LocalAlarmStore.get(context);
+        java.util.Set<String> armable = new java.util.HashSet<>(
+                armablePlan(wiring.pending(), System.currentTimeMillis()));
         for (OfflineDecisionOrchestrator.PlanRow row : wiring.pending()) {
             long wakeAt = row.recommendedAt().toEpochMilli();
+            if (!armable.contains(row.planId())) {
+                continue; // 唤醒时刻已过：不布防（布防过去时刻 = setAlarmClock 立即触发）
+            }
             ScheduledAlarm existing = store.scheduledAlarmDao().findByPlanId(row.planId());
             if (existing != null && existing.wakeAtMillis == wakeAt) {
                 AlarmScheduler.schedule(context, existing);
@@ -227,6 +295,7 @@ public class PlanSyncWorker extends Worker {
                     "计划唤醒", wakeAt, row.targetAt().toEpochMilli(), ScheduledAlarm.KIND_PLAN, false);
             store.scheduledAlarmDao().upsert(scheduled);
             AlarmScheduler.schedule(context, scheduled);
+            cancelSiblingArms(context, scheduled.planId, scheduled.alarmId);
         }
     }
 
