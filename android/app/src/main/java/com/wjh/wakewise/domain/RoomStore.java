@@ -157,6 +157,12 @@ public class RoomStore implements OfflineDecisionOrchestrator.Store {
                 .stream().map(CoreMappers::toCore).toList();
     }
 
+    @Override
+    public List<WakeHistory> recentCommuteSamplesForAlarm(String alarmId, int limit) {
+        return db.wakeHistoryDao().recentCommuteSamplesForAlarm(alarmId, limit)
+                .stream().map(CoreMappers::toCore).toList();
+    }
+
     // ------------------------------------------------------------------ 事件流水
 
     @Override
@@ -181,8 +187,12 @@ public class RoomStore implements OfflineDecisionOrchestrator.Store {
 
     @Override
     public BehaviorRow findBehaviorLearning(String featureKey) {
-        BehaviorLearningEntity e = db.behaviorLearningDao()
-                .find(BehaviorLearningEntity.SEGMENT_ALL, featureKey);
+        return findBehaviorLearning(BehaviorLearningEntity.SEGMENT_ALL, featureKey);
+    }
+
+    @Override
+    public BehaviorRow findBehaviorLearning(String segmentKey, String featureKey) {
+        BehaviorLearningEntity e = db.behaviorLearningDao().find(segmentKey, featureKey);
         return e == null ? null : new BehaviorRow(e.featureKey, e.estimate, e.variance,
                 e.sampleCount, e.algorithmVersion);
     }
@@ -190,12 +200,19 @@ public class RoomStore implements OfflineDecisionOrchestrator.Store {
     @Override
     public void upsertBehaviorLearning(String id, String featureKey, double estimate, double variance,
                                         int sampleCount, Instant lastSampleAt, String algorithmVersion) {
-        BehaviorLearningEntity existing = db.behaviorLearningDao()
-                .find(BehaviorLearningEntity.SEGMENT_ALL, featureKey);
+        upsertBehaviorLearning(id, BehaviorLearningEntity.SEGMENT_ALL, featureKey,
+                estimate, variance, sampleCount, lastSampleAt, algorithmVersion);
+    }
+
+    @Override
+    public void upsertBehaviorLearning(String id, String segmentKey, String featureKey,
+                                       double estimate, double variance, int sampleCount,
+                                       Instant lastSampleAt, String algorithmVersion) {
+        BehaviorLearningEntity existing = db.behaviorLearningDao().find(segmentKey, featureKey);
         BehaviorLearningEntity e = existing != null ? existing : new BehaviorLearningEntity();
         if (existing == null) {
             e.id = id;
-            e.segmentKey = BehaviorLearningEntity.SEGMENT_ALL;
+            e.segmentKey = segmentKey;
             e.featureKey = featureKey;
         }
         e.estimate = estimate;

@@ -125,7 +125,7 @@ public final class LocalMorningBrief {
                 if (rule != null) {
                     DecisionEngine engine = new DecisionEngine();
                     Instant leaveBy = engine.leaveBy(rule, row.recommendedAt(),
-                            wiring.orchestrator.priorsFor());
+                            wiring.orchestrator.priorsFor(row.alarmId()));
                     plan.leaveBy = leaveBy.toString();
                 }
                 dto.wakePlan = plan;

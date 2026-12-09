@@ -28,6 +28,12 @@ public interface WakeHistoryDao {
             "ORDER BY scheduledAt DESC LIMIT :limit")
     List<WakeHistoryEntity> recentCommuteSamples(int limit);
 
+    /** 某闹钟的通勤样本（按闹钟分段学习用）。 */
+    @Query("SELECT * FROM wake_history WHERE alarmId = :alarmId " +
+            "AND leftHomeAt IS NOT NULL AND arrivedAt IS NOT NULL " +
+            "ORDER BY scheduledAt DESC LIMIT :limit")
+    List<WakeHistoryEntity> recentCommuteSamplesForAlarm(String alarmId, int limit);
+
     @Insert
     long insert(WakeHistoryEntity history);
 

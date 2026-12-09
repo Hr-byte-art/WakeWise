@@ -10,6 +10,7 @@ import com.wjh.wakewise.core.model.AlarmRule;
 import com.wjh.wakewise.core.model.UserProfile;
 import com.wjh.wakewise.core.travel.TravelTime;
 import com.wjh.wakewise.core.weather.WeatherRisk;
+import com.wjh.wakewise.data.local.BehaviorLearningEntity;
 import org.junit.Test;
 
 import java.time.Duration;
@@ -318,6 +319,59 @@ public class OfflineDecisionOrchestratorTest {
         assertThat(row).isNotNull();
         assertThat(row.sampleCount()).isEqualTo(1);
         assertThat(row.algorithmVersion()).isEqualTo("PREP_SHRINK_V1");
+    }
+
+    @Test
+    public void commuteCalibrationIsSegmentedPerAlarm() {
+        // 两个闹钟不同目的地：alarm-1 实际通勤 80 分（设定 40 → 比率 2.0），alarm-2 实际 20 分（比率 0.5）
+        Alarm a1 = arriveByAlarm();
+        saveRule(a1, 1);
+        Alarm a2 = arriveByAlarm();
+        a2.setId("alarm-2");
+        saveRule(a2, 1);
+
+        String p1 = orchestrator.evaluateAndPropose(a1, user(), "NIGHTLY_PLAN").planId();
+        String p2 = orchestrator.evaluateAndPropose(a2, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plusSeconds(600);
+        orchestrator.recordDeviceEvent("e1-d", p1, "ALARM_DISMISSED", NOW.toString());
+        orchestrator.recordDeviceEvent("e1-l", p1, "USER_LEFT_HOME", NOW.plusSeconds(60).toString());
+        // alarm-1 出门后 80 分钟到达
+        orchestrator.recordDeviceEvent("e1-a", p1, "USER_ARRIVED", NOW.plusSeconds(60 + 4800).toString());
+        orchestrator.recordDeviceEvent("e2-d", p2, "ALARM_DISMISSED", NOW.toString());
+        orchestrator.recordDeviceEvent("e2-l", p2, "USER_LEFT_HOME", NOW.plusSeconds(60).toString());
+        orchestrator.recordDeviceEvent("e2-a", p2, "USER_ARRIVED", NOW.plusSeconds(60 + 1200).toString());
+
+        // 两段各自独立写入（单样本时收缩回先验 1.0 属预期，故不断言估计差异）
+        OfflineDecisionOrchestrator.Store.BehaviorRow seg1 =
+                store.behavior.get("ALARM:alarm-1|COMMUTE_DURATION");
+        OfflineDecisionOrchestrator.Store.BehaviorRow seg2 =
+                store.behavior.get("ALARM:alarm-2|COMMUTE_DURATION");
+        assertThat(seg1).isNotNull();
+        assertThat(seg2).isNotNull();
+        assertThat(seg1.sampleCount()).isEqualTo(1);
+        assertThat(seg2.sampleCount()).isEqualTo(1);
+        assertThat(seg1.algorithmVersion()).isEqualTo("COMMUTE_SHRINK_V1");
+        // 全局 COMMUTE_DURATION 段不再写入（分段后全局无意义）
+        assertThat(store.behavior.get("COMMUTE_DURATION")).isNull();
+    }
+
+    @Test
+    public void priorsForAlarmInjectsOnlyThatAlarmsCommuteRatio() {
+        store.behavior.put("ALARM:alarm-1|COMMUTE_DURATION",
+                new OfflineDecisionOrchestrator.Store.BehaviorRow(
+                        "COMMUTE_DURATION", 1.5, 0.0025, 5, "COMMUTE_SHRINK_V1"));
+
+        DecisionEngine.BehavioralPriors forA1 = orchestrator.priorsFor("alarm-1");
+        DecisionEngine.BehavioralPriors forA2 = orchestrator.priorsFor("alarm-2");
+
+        assertThat(forA1.commuteRatioP50()).isEqualTo(1.5);
+        assertThat(forA1.commuteSampleCount()).isEqualTo(5);
+        // 没有段的闹钟保持未校准
+        assertThat(forA2.commuteRatioP50()).isEqualTo(1.0);
+        assertThat(forA2.commuteSampleCount()).isZero();
+        // 旧的全局入口不注入通勤（null alarmId）
+        assertThat(orchestrator.priorsFor().commuteSampleCount()).isZero();
     }
 
     @Test
@@ -663,6 +717,16 @@ public class OfflineDecisionOrchestratorTest {
         }
 
         @Override
+        public List<WakeHistory> recentCommuteSamplesForAlarm(String alarmId, int limit) {
+            return wakeHistoriesByPlan.values().stream()
+                    .filter(h -> java.util.Objects.equals(alarmId, h.getAlarmId()))
+                    .filter(h -> h.getLeftHomeAt() != null && h.getArrivedAt() != null)
+                    .sorted(Comparator.comparing(WakeHistory::getScheduledAt).reversed())
+                    .limit(limit)
+                    .toList();
+        }
+
+        @Override
         public boolean eventExists(String eventId) {
             return events.containsKey(eventId);
         }
@@ -679,10 +743,26 @@ public class OfflineDecisionOrchestratorTest {
         }
 
         @Override
+        public OfflineDecisionOrchestrator.Store.BehaviorRow findBehaviorLearning(
+                String segmentKey, String featureKey) {
+            return behavior.get(segmentKey + "|" + featureKey);
+        }
+
+        @Override
         public void upsertBehaviorLearning(String id, String featureKey, double estimate, double variance,
                                             int sampleCount, Instant lastSampleAt, String algorithmVersion) {
+            upsertBehaviorLearning(id, BehaviorLearningEntity.SEGMENT_ALL, featureKey,
+                    estimate, variance, sampleCount, lastSampleAt, algorithmVersion);
+        }
+
+        @Override
+        public void upsertBehaviorLearning(String id, String segmentKey, String featureKey,
+                                           double estimate, double variance, int sampleCount,
+                                           Instant lastSampleAt, String algorithmVersion) {
             behaviorInserts++;
-            behavior.put(featureKey, new OfflineDecisionOrchestrator.Store.BehaviorRow(
+            String key = BehaviorLearningEntity.SEGMENT_ALL.equals(segmentKey)
+                    ? featureKey : segmentKey + "|" + featureKey;
+            behavior.put(key, new OfflineDecisionOrchestrator.Store.BehaviorRow(
                     featureKey, estimate, variance, sampleCount, algorithmVersion));
         }
 

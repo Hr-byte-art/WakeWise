@@ -232,7 +232,7 @@ public class OfflineDecisionOrchestrator {
         WeatherRisk weather = weatherSource.morningRisk(user, targetDate, zone);
         // 真实通勤 ETA（增强链路：不可用回落 rule 手填分钟，modelVersion 不带 +ETA）
         TravelTime travel = etaSource.estimate(user, alarm, byokSource.amapKey());
-        DecisionEngine.BehavioralPriors priors = priorsFor();
+        DecisionEngine.BehavioralPriors priors = priorsFor(alarm.getId());
         WakePlan plan = engine.evaluate(alarm, rule, user, weather, targetAt, overrideMaxAdvance, priors, travel);
         String explanation = explanationGenerator.generate(plan, alarm, zone, weather, byokSource.llmEndpoint());
         return new WakePlan(plan.planId(), plan.alarmId(), "PREVIEW",
@@ -385,25 +385,47 @@ public class OfflineDecisionOrchestrator {
      * 比率是慢偏移系数，在手填基数上学得的慢偏移乘到 ETA 上方向正确（ETA 分支隐含同向偏差假设），
      * 留待真机数据积累后再迭代。
      */
+    /**
+     * 重算通勤比率（COMMUTE_SHRINK_V1）——**按闹钟分段**：每个闹钟的目的地不同
+     * （家→公司 vs 家→机场），通勤时间必须各学各的，混池会把预估拉偏。
+     * 全局样本只用来发现"哪些闹钟有样本"，随后逐个闹钟独立估计与 upsert
+     * （segmentKey = {@code ALARM:<alarmId>}）。与 PREP/WAKE 的全局语义不同，是有意的。
+     */
     public void recalibrateCommuteDuration() {
-        List<com.wjh.wakewise.core.history.WakeHistory> histories =
+        List<com.wjh.wakewise.core.history.WakeHistory> all =
                 store.recentCommuteSamples(behaviorConfig.commuteMaxSamples());
-        java.util.Map<String, Integer> commuteByAlarm = new java.util.HashMap<>();
+        java.util.Set<String> alarmIds = new java.util.LinkedHashSet<>();
+        for (com.wjh.wakewise.core.history.WakeHistory h : all) {
+            if (h.getAlarmId() != null && h.getLeftHomeAt() != null && h.getArrivedAt() != null
+                    && h.getLeftHomeAt().isBefore(h.getArrivedAt())) {
+                alarmIds.add(h.getAlarmId());
+            }
+        }
+        for (String alarmId : alarmIds) {
+            AlarmRule rule = store.findRuleByAlarmId(alarmId);
+            if (rule == null || rule.getCommuteMinutes() <= 0) {
+                continue; // 无通勤语义的闹钟（手填 0）不参与
+            }
+            recalibrateCommuteDurationForAlarm(alarmId, rule.getCommuteMinutes());
+        }
+    }
+
+    /** 单闹钟的通勤比率重算与分段 upsert（抽出来便于按闹钟直接驱动与测试）。 */
+    void recalibrateCommuteDurationForAlarm(String alarmId, int configuredCommuteMin) {
+        if (configuredCommuteMin <= 0) {
+            return;
+        }
+        List<com.wjh.wakewise.core.history.WakeHistory> histories =
+                store.recentCommuteSamplesForAlarm(alarmId, behaviorConfig.commuteMaxSamples());
         List<CommuteDurationEstimator.Sample> samples = new java.util.ArrayList<>();
         for (com.wjh.wakewise.core.history.WakeHistory h : histories) {
-            if (!h.getLeftHomeAt().isBefore(h.getArrivedAt())) {
-                continue;
-            }
-            Integer configured = commuteByAlarm.computeIfAbsent(h.getAlarmId(), alarmId -> {
-                AlarmRule rule = store.findRuleByAlarmId(alarmId);
-                return rule == null ? null : rule.getCommuteMinutes();
-            });
-            if (configured == null) {
+            if (h.getLeftHomeAt() == null || h.getArrivedAt() == null
+                    || !h.getLeftHomeAt().isBefore(h.getArrivedAt())) {
                 continue;
             }
             samples.add(new CommuteDurationEstimator.Sample(h.getScheduledAt(),
                     Duration.between(h.getLeftHomeAt(), h.getArrivedAt()).toSeconds() / 60.0,
-                    configured));
+                    configuredCommuteMin));
         }
         CommuteDurationEstimator.Estimate estimate = CommuteDurationEstimator.estimate(samples,
                 behaviorConfig.commuteMinSamples(), behaviorConfig.commuteMaxSamples(),
@@ -415,9 +437,15 @@ public class OfflineDecisionOrchestrator {
                 .max(java.util.Comparator.naturalOrder())
                 .orElse(null);
         store.upsertBehaviorLearning(
-                com.wjh.wakewise.core.common.Ids.newId(), "COMMUTE_DURATION",
+                com.wjh.wakewise.core.common.Ids.newId(),
+                segmentKeyForAlarm(alarmId), "COMMUTE_DURATION",
                 estimate.ratioP50(), estimate.variance(), estimate.sampleCount(),
                 lastSampleAt, CommuteDurationEstimator.ALGORITHM_VERSION);
+    }
+
+    /** 按闹钟分段键（与全局 SEGMENT_ALL 区分）。 */
+    static String segmentKeyForAlarm(String alarmId) {
+        return "ALARM:" + alarmId;
     }
 
     /** 重算起床延迟并 upsert（样本不足时同样写入先验值，sampleCount 如实）。 */
@@ -480,8 +508,18 @@ public class OfflineDecisionOrchestrator {
                 lastSampleAt, PrepDurationEstimator.ALGORITHM_VERSION);
     }
 
-    /** 读取校准先验；无记录/版本不匹配/数据异常一律回退固定先验（语义与后端一致）。 */
+    /** 读取校准先验（全局：WAKE/PREP）；通勤比率按闹钟，见 {@link #priorsFor(String)}。 */
     public DecisionEngine.BehavioralPriors priorsFor() {
+        return priorsFor(null);
+    }
+
+    /**
+     * 读取校准先验：WAKE_LATENCY / PREP_DURATION 为全局（人的属性），
+     * COMMUTE_DURATION 按 alarmId 分段（路线的属性）。
+     *
+     * @param alarmId 当前要评估的闹钟；null 表示不注入通勤比率（未校准 1.0）
+     */
+    public DecisionEngine.BehavioralPriors priorsFor(String alarmId) {
         Store.BehaviorRow wakeRow = store.findBehaviorLearning("WAKE_LATENCY");
         DecisionEngine.BehavioralPriors wake = wakeRow == null
                 ? DecisionEngine.BehavioralPriors.DEFAULTS
@@ -491,17 +529,20 @@ public class OfflineDecisionOrchestrator {
         // prep 另加样本数门槛：不足即用默认比率 1.0/1.25（冷启动零感知的结构性保证）
         if (prepRow == null || !PrepDurationEstimator.ALGORITHM_VERSION.equals(prepRow.algorithmVersion())
                 || prepRow.sampleCount() < behaviorConfig.prepMinSamples()) {
-            return withCommutePriors(wake);
+            return withCommutePriors(wake, alarmId);
         }
         return withCommutePriors(new DecisionEngine.BehavioralPriors(
                 wake.wakeLatencyP50Min(), wake.wakeLatencyP90Min(), wake.sampleCount(),
                 prepRow.estimate(), prepRow.estimate() + 1.2816 * Math.sqrt(prepRow.variance()),
-                prepRow.sampleCount()));
+                prepRow.sampleCount()), alarmId);
     }
 
     /** 通勤比率先验末段注入（镜像 PREP 门槛）：版本匹配且样本数达门槛才注入，否则保持未校准 1.0/1.0。 */
-    private DecisionEngine.BehavioralPriors withCommutePriors(DecisionEngine.BehavioralPriors base) {
-        Store.BehaviorRow commuteRow = store.findBehaviorLearning("COMMUTE_DURATION");
+    private DecisionEngine.BehavioralPriors withCommutePriors(
+            DecisionEngine.BehavioralPriors base, String alarmId) {
+        // 通勤比率按闹钟分段：不同目的地各学各的，读该闹钟自己的段
+        Store.BehaviorRow commuteRow = alarmId == null ? null
+                : store.findBehaviorLearning(segmentKeyForAlarm(alarmId), "COMMUTE_DURATION");
         if (commuteRow == null || !CommuteDurationEstimator.ALGORITHM_VERSION.equals(commuteRow.algorithmVersion())
                 || commuteRow.sampleCount() < behaviorConfig.commuteMinSamples()) {
             return base;
@@ -584,6 +625,10 @@ public class OfflineDecisionOrchestrator {
 
         List<com.wjh.wakewise.core.history.WakeHistory> recentCommuteSamples(int limit);
 
+        /** 某闹钟的通勤样本（COMMUTE 按闹钟分段学习；只取该 alarmId 的记录）。 */
+        List<com.wjh.wakewise.core.history.WakeHistory> recentCommuteSamplesForAlarm(
+                String alarmId, int limit);
+
         boolean eventExists(String eventId);
 
         void insertEvent(String eventId, String planId, String type, Instant occurredAt, Instant receivedAt);
@@ -594,8 +639,16 @@ public class OfflineDecisionOrchestrator {
 
         BehaviorRow findBehaviorLearning(String featureKey);
 
+        /** 分段读取（segmentKey=ALL 的全局项与 ALARM:<id> 的分段项共用此入口）。 */
+        BehaviorRow findBehaviorLearning(String segmentKey, String featureKey);
+
         void upsertBehaviorLearning(String id, String featureKey, double estimate, double variance,
                                     int sampleCount, Instant lastSampleAt, String algorithmVersion);
+
+        /** 分段写入：segmentKey 区分全局（ALL）与按闹钟（ALARM:<id>）。 */
+        void upsertBehaviorLearning(String id, String segmentKey, String featureKey,
+                                    double estimate, double variance, int sampleCount,
+                                    Instant lastSampleAt, String algorithmVersion);
 
         String factorsJson(WakePlan plan);
     }

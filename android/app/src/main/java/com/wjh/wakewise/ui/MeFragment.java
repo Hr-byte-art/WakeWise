@@ -65,9 +65,6 @@ public class MeFragment extends Fragment {
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted ->
                     promptWifiPick(granted));
 
-    /** 待选 WiFi 归属：true=家，false=公司。授权回调异步返回时靠它判断。 */
-    private boolean pickForHome = true;
-
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
@@ -95,7 +92,7 @@ public class MeFragment extends Fragment {
         });
         // 「从附近 WiFi 中选」：FINE 权限按需申请 → 扫描列表点选（手填仍保留）
         // 目的地 WiFi 已移到每个闹钟自己的编辑页（不同闹钟不同目的地），全局只留出发地
-        binding.layoutWifiHomeSsid.setEndIconOnClickListener(v -> beginWifiPick(true));
+        binding.layoutWifiHomeSsid.setEndIconOnClickListener(v -> beginWifiPick());
         renderExactAlarmState();
         return binding.getRoot();
     }
@@ -397,8 +394,7 @@ public class MeFragment extends Fragment {
     // ------------------------------------------------------------------ 附近 WiFi 选择
 
     /** 入口：已有 FINE 权限直接选，否则带说明申请（拒绝即提示手填）。 */
-    private void beginWifiPick(boolean home) {
-        pickForHome = home;
+    private void beginWifiPick() {
         if (androidx.core.content.ContextCompat.checkSelfPermission(requireContext(),
                 android.Manifest.permission.ACCESS_FINE_LOCATION)
                 == android.content.pm.PackageManager.PERMISSION_GRANTED) {
