@@ -108,6 +108,7 @@ public final class CoreMappers {
         e.dismissedAt = history.getDismissedAt() == null ? null : history.getDismissedAt().toEpochMilli();
         e.ackedAt = history.getAckedAt() == null ? null : history.getAckedAt().toEpochMilli();
         e.leftHomeAt = history.getLeftHomeAt() == null ? null : history.getLeftHomeAt().toEpochMilli();
+        e.arrivedAt = history.getArrivedAt() == null ? null : history.getArrivedAt().toEpochMilli();
         e.snoozeCount = history.getSnoozeCount();
         e.outcome = history.getOutcome();
         return e;
@@ -123,6 +124,7 @@ public final class CoreMappers {
         history.setDismissedAt(e.dismissedAt == null ? null : Instant.ofEpochMilli(e.dismissedAt));
         history.setAckedAt(e.ackedAt == null ? null : Instant.ofEpochMilli(e.ackedAt));
         history.setLeftHomeAt(e.leftHomeAt == null ? null : Instant.ofEpochMilli(e.leftHomeAt));
+        history.setArrivedAt(e.arrivedAt == null ? null : Instant.ofEpochMilli(e.arrivedAt));
         history.setSnoozeCount(e.snoozeCount);
         history.setOutcome(e.outcome);
         return history;

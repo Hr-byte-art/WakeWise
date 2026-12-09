@@ -26,6 +26,9 @@ public class WakeHistory {
     /** 出门时刻（USER_LEFT_HOME 事件写入，行为学习一期只积累不消费）。 */
     private Instant leftHomeAt;
 
+    /** 到达目的地时刻（USER_ARRIVED 事件写入；null=未到达/未启用）。 */
+    private Instant arrivedAt;
+
     private int snoozeCount = 0;
 
     private String outcome = "UNKNOWN";
@@ -89,6 +92,8 @@ public class WakeHistory {
     public void setAckedAt(Instant ackedAt) { this.ackedAt = ackedAt; }
     public Instant getLeftHomeAt() { return leftHomeAt; }
     public void setLeftHomeAt(Instant leftHomeAt) { this.leftHomeAt = leftHomeAt; }
+    public Instant getArrivedAt() { return arrivedAt; }
+    public void setArrivedAt(Instant arrivedAt) { this.arrivedAt = arrivedAt; }
     public int getSnoozeCount() { return snoozeCount; }
     public void setSnoozeCount(int snoozeCount) { this.snoozeCount = snoozeCount; }
     public String getOutcome() { return outcome; }

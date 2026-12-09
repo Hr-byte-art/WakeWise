@@ -23,6 +23,11 @@ public interface WakeHistoryDao {
             "ORDER BY scheduledAt DESC LIMIT :limit")
     List<WakeHistoryEntity> recentPrepSamples(int limit);
 
+    /** 行为学习样本（通勤时长）：最近 N 条 leftHome/arrived 齐备的记录。 */
+    @Query("SELECT * FROM wake_history WHERE leftHomeAt IS NOT NULL AND arrivedAt IS NOT NULL " +
+            "ORDER BY scheduledAt DESC LIMIT :limit")
+    List<WakeHistoryEntity> recentCommuteSamples(int limit);
+
     @Insert
     long insert(WakeHistoryEntity history);
 

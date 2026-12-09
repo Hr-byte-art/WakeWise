@@ -34,6 +34,9 @@ public class WakeHistoryEntity {
 
     public Long leftHomeAt;
 
+    /** 到达目的地时刻（USER_ARRIVED，WiFi 判到达；null=未到达/未启用）。 */
+    public Long arrivedAt;
+
     public int snoozeCount;
 
     /** SUCCESS / LATE / UNKNOWN */
