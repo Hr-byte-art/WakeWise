@@ -34,6 +34,9 @@ public class Alarm {
 
     private TravelMode travelMode;
 
+    /** 目的地 WiFi SSID（到达检测用；每个闹钟自己的目的地，null=不检测到达）。 */
+    private String destWifiSsid;
+
     private boolean enabled = true;
 
     private Instant nextTriggerAt;
@@ -58,6 +61,8 @@ public class Alarm {
     public void setDestLat(BigDecimal destLat) { this.destLat = destLat; }
     public TravelMode getTravelMode() { return travelMode; }
     public void setTravelMode(TravelMode travelMode) { this.travelMode = travelMode; }
+    public String getDestWifiSsid() { return destWifiSsid; }
+    public void setDestWifiSsid(String destWifiSsid) { this.destWifiSsid = destWifiSsid; }
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
     public Instant getNextTriggerAt() { return nextTriggerAt; }

@@ -26,7 +26,7 @@ import androidx.room.RoomDatabase;
         com.wjh.wakewise.data.local.TrafficSnapshotEntity.class,
         com.wjh.wakewise.data.local.WardrobeEntities.WardrobeItemEntity.class,
         com.wjh.wakewise.data.local.WardrobeEntities.OutfitFeedbackEntity.class},
-        version = 10, exportSchema = false)
+        version = 11, exportSchema = false)
 public abstract class LocalAlarmStore extends RoomDatabase {
 
     private static volatile LocalAlarmStore instance;

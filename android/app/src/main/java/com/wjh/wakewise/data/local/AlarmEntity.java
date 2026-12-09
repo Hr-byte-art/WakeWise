@@ -37,6 +37,9 @@ public class AlarmEntity {
     /** WALK/BIKE/TRANSIT/DRIVE/MIXED/NONE */
     public String travelMode;
 
+    /** 目的地 WiFi SSID（到达检测用；每个闹钟自己的目的地，null=不检测到达）。 */
+    public String destWifiSsid;
+
     public boolean enabled;
 
     /** 下次触发时刻（epochMillis，null 表示未排程）。 */

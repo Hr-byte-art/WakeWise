@@ -100,6 +100,7 @@
     <string name="label_name">名称</string>
     <string name="label_time">时间（HH:mm）</string>
     <string name="label_destination">目的地（可选）</string>
+    <string name="label_dest_wifi">目的地 WiFi（可选，到公司自动记录到达）</string>
     <string name="label_prep">准备时长（分钟）</string>
     <string name="label_commute">通勤时长（分钟）</string>
     <string name="label_max_advance">最大提前（分钟）</string>
@@ -127,13 +128,7 @@
 
     <!-- 负一屏（我的） -->
     <string name="me_title">我的</string>
-    <string name="me_logout">退出登录</string>
-    <string name="me_city">城市：%1$s</string>
-    <string name="me_risk_preference">风险偏好：%1$s</string>
-    <string name="me_risk_balanced">均衡</string>
-    <string name="me_risk_conservative">优先准时</string>
-    <string name="me_risk_sleep_first">优先睡眠</string>
-    <string name="me_automation">闹钟调整方式：%1$s</string>
+
     <string name="label_automation_hint">闹钟调整方式（AI 建议提前多少时，要不要先问你）</string>
     <string name="me_back">返回</string>
     <string name="me_home_locate">定位当前位置</string>
@@ -213,9 +208,6 @@
     <string name="poi_search_title">选择目的地</string>
     <string name="poi_no_home_hint">提示：先在「我的」页设置常驻地址（家），ETA 将从家出发计算</string>
     <!-- 负一屏（我的）分组列表 -->
-    <string name="me_label_city">城市</string>
-    <string name="me_label_risk">风险偏好</string>
-    <string name="me_label_automation">闹钟调整方式</string>
     <string name="me_section_location">位置（天气与通勤的来源）</string>
     <string name="me_section_more">服务与维护</string>
     <string name="me_row_city_title">城市</string>
@@ -224,16 +216,14 @@
     <string name="me_row_home_sub">真实通勤时间的出发点</string>
     <!-- 出门检测（家/公司 WiFi SSID，可选；DepartureTrackerService 按此判定出门/到达） -->
     <string name="me_section_wifi">出门检测（可选）</string>
-    <string name="me_wifi_desc">填了会在闹钟关闭后自动检测出门/到达，不填则仅手动打卡</string>
+    <string name="me_wifi_desc">填了会在闹钟关闭后自动检测出门；目的地 WiFi 在各自闹钟里配置，不填则仅手动打卡</string>
     <string name="me_wifi_pick">从附近 WiFi 中选</string>
     <string name="me_wifi_scan_permission_rationale">需要定位权限才能扫描附近 Wi-Fi，用于让你直接选择家/公司网络（也用于判断是否离开家、到达公司）。</string>
     <string name="me_wifi_use_current">用当前连接的 WiFi（%1$s）</string>
     <string name="me_wifi_scan_empty">读不到附近 Wi-Fi（需开启定位和 Wi-Fi），请手动填写</string>
     <string name="me_wifi_scan_failed">扫描失败，请手动填写</string>
     <string name="me_wifi_pick_title_home">选择家里的 WiFi</string>
-    <string name="me_wifi_pick_title_work">选择公司的 WiFi</string>
-    <string name="me_wifi_home_hint">家里 WiFi 的名称（可选）</string>
-    <string name="me_wifi_work_hint">公司 WiFi 的名称（可选）</string>
+    <string name="me_wifi_home_hint">出发地 WiFi（家，可选）</string>
     <string name="me_row_main_color_title">常穿主色</string>
     <string name="me_row_main_color_sub">穿搭卡片的配色参考，未设置时不显示</string>
     <string name="me_main_color_dialog_title">选择常穿的主色</string>

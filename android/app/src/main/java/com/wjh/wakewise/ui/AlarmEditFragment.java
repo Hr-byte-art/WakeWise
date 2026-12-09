@@ -74,6 +74,70 @@ public class AlarmEditFragment extends Fragment {
                 }
             });
 
+    /** 目的地 WiFi 扫描授权（FINE 权限按需申请，拒绝即提示手填）。 */
+    private final ActivityResultLauncher<String> wifiScanPermission =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(),
+                    this::showDestWifiPicker);
+
+    // ------------------------------------------------------- 目的地 WiFi 选择
+
+    /** 入口：已有 FINE 权限直接选，否则带说明申请。 */
+    private void pickDestWifi() {
+        if (ContextCompat.checkSelfPermission(requireContext(),
+                Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            showDestWifiPicker(true);
+            return;
+        }
+        new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.label_dest_wifi)
+                .setMessage(R.string.me_wifi_scan_permission_rationale)
+                .setPositiveButton(android.R.string.ok, (d, w) ->
+                        wifiScanPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    /** 扫描并弹列表；结果回主线程弹框。 */
+    private void showDestWifiPicker(boolean granted) {
+        if (!granted) {
+            Toast.makeText(requireContext(), R.string.me_wifi_scan_empty, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Async.run(() -> {
+            java.util.List<String> ssids =
+                    com.wjh.wakewise.alarm.NearbyWifiScanner.scan(requireContext());
+            String current = com.wjh.wakewise.alarm.CurrentSsidProbe.currentSsid(requireContext());
+            Async.main(() -> {
+                if (binding == null) {
+                    return;
+                }
+                if (ssids.isEmpty() && (current == null || current.isBlank())) {
+                    Toast.makeText(requireContext(), R.string.me_wifi_scan_empty, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                java.util.List<String> labels = new java.util.ArrayList<>();
+                java.util.List<String> values = new java.util.ArrayList<>();
+                if (current != null && !current.isBlank()) {
+                    labels.add(getString(R.string.me_wifi_use_current, current));
+                    values.add(current);
+                }
+                for (String s : ssids) {
+                    if (current != null && s.equals(current)) {
+                        continue;
+                    }
+                    labels.add(s);
+                    values.add(s);
+                }
+                new AlertDialog.Builder(requireContext())
+                        .setTitle(R.string.label_dest_wifi)
+                        .setItems(labels.toArray(new String[0]), (d, which) ->
+                                binding.inputDestWifi.setText(values.get(which)))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show();
+            });
+        });
+    }
+
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
@@ -115,6 +179,7 @@ public class AlarmEditFragment extends Fragment {
         binding.btnSave.setOnClickListener(v -> save());
         binding.btnPreview.setOnClickListener(v -> preview());
         binding.btnSearchDestination.setOnClickListener(v -> searchDestination());
+        binding.layoutDestWifi.setEndIconOnClickListener(v -> pickDestWifi());
         if (getArguments() != null) {
             editingAlarmId = getArguments().getString("editingAlarmId");
         }
@@ -154,6 +219,9 @@ public class AlarmEditFragment extends Fragment {
                     }
                     selectedDestLng = entity.destLng;
                     selectedDestLat = entity.destLat;
+                    if (entity.destWifiSsid != null) {
+                        binding.inputDestWifi.setText(entity.destWifiSsid);
+                    }
                     if (entity.travelMode != null) {
                         for (int i = 0; i < TRAVEL_MODE_CODES.length; i++) {
                             if (TRAVEL_MODE_CODES[i].equals(entity.travelMode)) {
@@ -364,6 +432,7 @@ public class AlarmEditFragment extends Fragment {
         String targetLocalTime;
         String recurrence;
         String destinationLabel;
+        String destWifiSsid;
         String travelMode;
         int prep;
         int commute;
@@ -378,6 +447,7 @@ public class AlarmEditFragment extends Fragment {
                     : java.time.LocalTime.parse(targetLocalTime));
             alarm.setRecurrence(recurrence);
             alarm.setDestinationLabel(destinationLabel);
+            alarm.setDestWifiSsid(destWifiSsid);
             alarm.setTravelMode(travelMode == null ? null : Alarm.TravelMode.valueOf(travelMode));
             // 选点坐标随表单一起进 core 模型：预览与保存同口径（ETA 直接用坐标，免再地理编码）
             if (selectedDestLng != null && selectedDestLat != null) {
@@ -423,6 +493,7 @@ public class AlarmEditFragment extends Fragment {
         form.targetLocalTime = arriveBy ? selectedTime : null;
         form.recurrence = recurrence;
         form.destinationLabel = textOrNull(binding.inputDestination);
+        form.destWifiSsid = textOrNull(binding.inputDestWifi);
         form.travelMode = TRAVEL_MODE_CODES[binding.spinnerMode.getSelectedItemPosition()];
         form.prep = parseInt(binding.inputPrep, 30);
         form.commute = parseInt(binding.inputCommute, 40);

@@ -2,8 +2,8 @@
 <!--
   负一屏（我的）：紧凑工具页——单屏装下无需滚动。
   视觉与首页同 token：#F4F6FB 底、16dp 圆角卡片、1dp 轻投影、单一品牌蓝。
-  结构 = 顶部状态栏留白 + 身份条（徽章+名字+画像三列一体）
-  + 位置卡（两行）+ 服务卡（两行）+ 页脚。无大标题（底部导航语境已明确）。
+  结构 = 顶部留白 + 位置卡 + 出门检测卡 + 服务卡 + 页脚。
+  单机版无需账号，不显示头像/昵称之类的身份块；无大标题（底部导航语境已明确）。
 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -18,160 +18,14 @@
         android:orientation="vertical"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
-        android:paddingTop="56dp"
+        android:paddingTop="20dp"
         android:paddingBottom="16dp">
-
-        <!-- 身份条：徽章 + 名字/模式 + 右侧三列画像，一体不拆卡 -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="1dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/txt_avatar_badge"
-                        android:layout_width="44dp"
-                        android:layout_height="44dp"
-                        android:background="@drawable/bg_avatar_solid"
-                        android:gravity="center"
-                        android:textColor="#FFFFFF"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/txt_display_name"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:textSize="18sp"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary" />
-
-                        <TextView
-                            android:id="@+id/txt_email"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:textSize="12sp"
-                            android:textColor="@color/text_primary"
-                            android:alpha="0.55" />
-                    </LinearLayout>
-                </LinearLayout>
-
-                <!-- 画像三列：值大标签小 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:background="@drawable/bg_avatar_badge"
-                    android:orientation="horizontal"
-                    android:padding="12dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/txt_city"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:textSize="15sp"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary"
-                            android:maxLines="1"
-                            android:ellipsize="end" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/me_label_city"
-                            android:textSize="10sp"
-                            android:textColor="@color/text_primary"
-                            android:alpha="0.55" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/txt_risk_preference"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:textSize="15sp"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary"
-                            android:maxLines="1"
-                            android:ellipsize="end" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/me_label_risk"
-                            android:textSize="10sp"
-                            android:textColor="@color/text_primary"
-                            android:alpha="0.55" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/txt_automation"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:textSize="15sp"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary"
-                            android:maxLines="1"
-                            android:ellipsize="end" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/me_label_automation"
-                            android:textSize="10sp"
-                            android:textColor="@color/text_primary"
-                            android:alpha="0.55" />
-                    </LinearLayout>
-                </LinearLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
 
         <!-- 位置（天气与通勤的来源） -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
-            android:layout_marginTop="14dp"
             android:layout_marginBottom="6dp"
             android:text="@string/me_section_location"
             android:textSize="12sp"
@@ -472,24 +326,6 @@
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/input_wifi_home_ssid"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:inputType="text"
-                        android:maxLines="1" />
-                </com.google.android.material.textfield.TextInputLayout>
-
-                <com.google.android.material.textfield.TextInputLayout
-                    android:id="@+id/layout_wifi_work_ssid"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:hint="@string/me_wifi_work_hint"
-                    app:endIconMode="custom"
-                    app:endIconDrawable="@android:drawable/ic_menu_search"
-                    app:endIconContentDescription="@string/me_wifi_pick">
-
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/input_wifi_work_ssid"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:inputType="text"

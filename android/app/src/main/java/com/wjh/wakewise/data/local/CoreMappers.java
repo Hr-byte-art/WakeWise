@@ -37,6 +37,7 @@ public final class CoreMappers {
         e.destLng = alarm.getDestLng() == null ? null : alarm.getDestLng().toPlainString();
         e.destLat = alarm.getDestLat() == null ? null : alarm.getDestLat().toPlainString();
         e.travelMode = alarm.getTravelMode() == null ? null : alarm.getTravelMode().name();
+        e.destWifiSsid = alarm.getDestWifiSsid();
         e.enabled = alarm.isEnabled();
         e.nextTriggerAt = alarm.getNextTriggerAt() == null ? null : alarm.getNextTriggerAt().toEpochMilli();
         return e;
@@ -59,6 +60,7 @@ public final class CoreMappers {
         alarm.setDestLng(parseDecimal(e.destLng));
         alarm.setDestLat(parseDecimal(e.destLat));
         alarm.setTravelMode(e.travelMode == null ? null : Alarm.TravelMode.valueOf(e.travelMode));
+        alarm.setDestWifiSsid(e.destWifiSsid);
         alarm.setEnabled(e.enabled);
         alarm.setNextTriggerAt(e.nextTriggerAt == null ? null : Instant.ofEpochMilli(e.nextTriggerAt));
         return alarm;

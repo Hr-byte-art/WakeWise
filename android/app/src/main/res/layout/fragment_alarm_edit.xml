@@ -129,6 +129,23 @@
             android:text="@string/btn_search_destination" />
 
         <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/layout_dest_wifi"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:hint="@string/label_dest_wifi"
+            app:endIconMode="custom"
+            app:endIconDrawable="@android:drawable/ic_menu_search"
+            app:endIconContentDescription="@string/me_wifi_pick">
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/input_dest_wifi"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="text"
+                android:maxLines="1" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.textfield.TextInputLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"

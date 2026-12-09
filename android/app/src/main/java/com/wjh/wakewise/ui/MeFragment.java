@@ -93,15 +93,9 @@ public class MeFragment extends Fragment {
                         binding.inputWifiHomeSsid.getText().toString());
             }
         });
-        binding.inputWifiWorkSsid.setOnFocusChangeListener((v, hasFocus) -> {
-            if (!hasFocus) {
-                WifiPrefs.setWorkSsid(requireContext(),
-                        binding.inputWifiWorkSsid.getText().toString());
-            }
-        });
         // 「从附近 WiFi 中选」：FINE 权限按需申请 → 扫描列表点选（手填仍保留）
+        // 目的地 WiFi 已移到每个闹钟自己的编辑页（不同闹钟不同目的地），全局只留出发地
         binding.layoutWifiHomeSsid.setEndIconOnClickListener(v -> beginWifiPick(true));
-        binding.layoutWifiWorkSsid.setEndIconOnClickListener(v -> beginWifiPick(false));
         renderExactAlarmState();
         return binding.getRoot();
     }
@@ -228,7 +222,6 @@ public class MeFragment extends Fragment {
         // 失焦兜底没走到（如直接切走页面）时把未落盘的 SSID 也写回
         if (binding != null) {
             WifiPrefs.setHomeSsid(requireContext(), binding.inputWifiHomeSsid.getText().toString());
-            WifiPrefs.setWorkSsid(requireContext(), binding.inputWifiWorkSsid.getText().toString());
         }
     }
 
@@ -238,20 +231,6 @@ public class MeFragment extends Fragment {
         if (binding == null) {
             return;
         }
-        binding.txtDisplayName.setText(profile.getDisplayName() == null ? "知晨用户" : profile.getDisplayName());
-        // 圆徽取显示名首字符（中英文皆宜）；空白兜底"晨"
-        String badge = profile.getDisplayName() == null || profile.getDisplayName().isBlank()
-                ? "晨" : profile.getDisplayName().trim().substring(0, 1);
-        binding.txtAvatarBadge.setText(badge);
-        binding.txtEmail.setText("本地模式 · 无需账号");
-        binding.txtCity.setText(profile.getCity() == null ? "未设置" : profile.getCity());
-        binding.txtRiskPreference.setText(riskLabel(profile.getRiskPreference()));
-        String[] levels = getResources().getStringArray(R.array.automation_levels);
-        int level = Math.max(0, Math.min(levels.length - 1, profile.getAutomationLevel()));
-        // 选项文案较长，画像区只显示前缀（到第一个"（"）
-        String levelText = levels[level];
-        int paren = levelText.indexOf('（');
-        binding.txtAutomation.setText(paren > 0 ? levelText.substring(0, paren) : levelText);
         String mainColorShown = profile.getMainColor() == null ? null : profile.getMainColor().trim();
         binding.txtMainColorValue.setText(mainColorShown == null || mainColorShown.isBlank()
                         || !com.wjh.wakewise.core.weather.ColorHarmony.known(mainColorShown)
@@ -262,24 +241,10 @@ public class MeFragment extends Fragment {
                 ? getString(R.string.me_row_city_sub)
                 : profile.getCity());
         renderHomeAddress();
-        // 出门检测 SSID 回显（未配置显示空，hint 兜底）；正在编辑的字段不回灌，避免打断输入
+        // 出发地 SSID 回显（未配置显示空，hint 兜底）；正在编辑的字段不回灌，避免打断输入
         if (!binding.inputWifiHomeSsid.hasFocus()) {
             binding.inputWifiHomeSsid.setText(WifiPrefs.getHomeSsid(requireContext()));
         }
-        if (!binding.inputWifiWorkSsid.hasFocus()) {
-            binding.inputWifiWorkSsid.setText(WifiPrefs.getWorkSsid(requireContext()));
-        }
-    }
-
-    private String riskLabel(com.wjh.wakewise.core.model.UserProfile.RiskPreference preference) {
-        if (preference == null) {
-            return "-";
-        }
-        return switch (preference) {
-            case BALANCED -> getString(R.string.me_risk_balanced);
-            case CONSERVATIVE -> getString(R.string.me_risk_conservative);
-            case SLEEP_FIRST -> getString(R.string.me_risk_sleep_first);
-        };
     }
 
     /** 场合代码 → 展示名（未知/null 显示副标题占位）。 */
@@ -441,8 +406,7 @@ public class MeFragment extends Fragment {
             return;
         }
         new androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                .setTitle(getString(pickForHome
-                        ? R.string.me_wifi_pick_title_home : R.string.me_wifi_pick_title_work))
+                .setTitle(getString(R.string.me_wifi_pick_title_home))
                 .setMessage(R.string.me_wifi_scan_permission_rationale)
                 .setPositiveButton(android.R.string.ok, (d, w) ->
                         wifiScanPermission.launch(android.Manifest.permission.ACCESS_FINE_LOCATION))
@@ -488,17 +452,11 @@ public class MeFragment extends Fragment {
             values.add(s);
         }
         new androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                .setTitle(getString(pickForHome
-                        ? R.string.me_wifi_pick_title_home : R.string.me_wifi_pick_title_work))
+                .setTitle(getString(R.string.me_wifi_pick_title_home))
                 .setItems(labels.toArray(new String[0]), (d, which) -> {
                     String ssid = values.get(which);
-                    if (pickForHome) {
-                        binding.inputWifiHomeSsid.setText(ssid);
-                        com.wjh.wakewise.domain.WifiPrefs.setHomeSsid(requireContext(), ssid);
-                    } else {
-                        binding.inputWifiWorkSsid.setText(ssid);
-                        com.wjh.wakewise.domain.WifiPrefs.setWorkSsid(requireContext(), ssid);
-                    }
+                    binding.inputWifiHomeSsid.setText(ssid);
+                    com.wjh.wakewise.domain.WifiPrefs.setHomeSsid(requireContext(), ssid);
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();

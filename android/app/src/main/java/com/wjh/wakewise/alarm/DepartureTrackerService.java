@@ -281,7 +281,8 @@ public class DepartureTrackerService extends Service {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             return;
         }
-        String work = WifiPrefs.getWorkSsid(this);
+        // 目的地 WiFi 是「这个闹钟自己的」属性（不同闹钟不同目的地），从闹钟读而非全局配置
+        String work = resolveAlarmDestSsid(planId);
         if (work == null) {
             return;
         }
@@ -308,6 +309,32 @@ public class DepartureTrackerService extends Service {
         } catch (Exception ignored) {
             arrivalCallback = null;
             // SSID 匹配注册失败（OEM 拦截/权限矩阵待真机核实）：到达静默跳过
+        }
+    }
+
+    /** 从 planId → 计划 → 闹钟，取该闹钟配置的目的地 WiFi；任何一步缺失归 null。 */
+    private String resolveAlarmDestSsid(String planId) {
+        try {
+            if (planId == null || planId.isBlank()) {
+                return null;
+            }
+            com.wjh.wakewise.domain.Wiring wiring =
+                    com.wjh.wakewise.domain.Wiring.get(this);
+            com.wjh.wakewise.domain.OfflineDecisionOrchestrator.PlanRow plan =
+                    wiring.store.findPlanByPlanId(planId);
+            if (plan == null || plan.alarmId() == null) {
+                return null;
+            }
+            com.wjh.wakewise.data.local.AlarmEntity entity =
+                    com.wjh.wakewise.data.LocalAlarmStore.get(this)
+                            .alarmDao().findById(plan.alarmId());
+            if (entity == null || entity.destWifiSsid == null) {
+                return null;
+            }
+            String s = entity.destWifiSsid.trim();
+            return s.isEmpty() ? null : s;
+        } catch (Exception e) {
+            return null; // 红线：读不到就不做到达检测
         }
     }
 
