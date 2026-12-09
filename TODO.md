@@ -64,9 +64,12 @@
   - [ ] **断连 45 秒实际听感**：家路由覆盖范围是否匹配（门内走动会不会误判出门、出了门 45s 是否够长）；顺带观察 onWifiUp 探针中途失效窗口——启动成功、中途探针失败不再喂 `WIFI_RECONNECTED` 时，45s 后是否误判出门
   - [ ] **≥5 组完整样本（出门+到达）后**：`behavior_learning` 出 `COMMUTE_DURATION` 行、新计划 modelVersion 含 `+COMMUTE(n=N)`
   - [ ] **响铃时未连 WiFi 的降级路径**：纯手动打卡照常（红线复验）
-  - [ ] **CurrentSsidProbe 在 API≥31 无定位权限时能否拿到真实 SSID**：`getTransportInfo().getSSID()` 无精确定位权限的真实返回（官方宣称可拿到，实测定生死——决定家 SSID 自动学习兜底是否可用，拿不到则家 SSID 退化为纯手填）
+  - [x] **CurrentSsidProbe 在 API≥31 无定位权限时能否拿到真实 SSID**（2026-12-09 实测答案：**不能**——一加 Android 16 上 `getTransportInfo().getSSID()` 返回 `<unknown ssid>` 被系统遮蔽；有 FINE 权限时回落 `WifiManager.getConnectionInfo()` 老读法才拿得到。已修探针加该回落（`3203dd1`）。**结论：家门口/到达判定的 SSID 匹配依赖 FINE 权限**，与"不申请 FINE"的原设计冲突——见下方待办）
+
+**新增：附近 WiFi 列表点选（2026-12-09 完成，`3203dd1`）**：家/公司 SSID 输入框尾部加搜索图标 → 按需申请 FINE → 扫描列表（去重/过滤占位/按信号排序）点选 + 「用当前连接的 WiFi」快捷项；手填保留。`WifiScanFilter` 纯函数 6 例单测，254 测试全绿。设计见 `docs/superpowers/specs/2026-12-09-nearby-wifi-picker-design.md`。真机验证：扫描 12 条→5 个 SSID、点选落库、快捷项正确。**注**：拉「已保存网络」列表被 Android 10+ 封死（普通应用 getConfiguredNetworks 恒返回空），扫描是唯一公开可行路径。
 
 **真机走查新发现（2026-12-09，待修）**：
+- **出门/到达判定需要 FINE 权限（设计前提要改）**：原设计按「出门侧不读 SSID、只监听网络断连」实现，但服务里判断"断的是不是家网"要靠 `CurrentSsidProbe`——实测该探针在 Android 16 无 FINE 权限时拿不到 SSID。故 `DepartureTrackerService` 的 SSID 匹配实际依赖 FINE 权限；而 FINE 现在只为「附近 WiFi 选择」申请（用户可能拒绝）。需定策略：要么服务在无 FINE 时退化为「任意 WiFi 断开 45s 即算出门」（噪声更大，家附近其他 WiFi 断开会误报），要么引导用户为检测功能授予 FINE。设计文档需同步修正
 - **`RingtoneService` 双 player 泄漏疑似 bug（关不掉的铃）**：验证中两条布防 FIRE（基线兜底 + 计划布防）同时投递时，音频日志见同进程创建**两个** `MediaPlayer`（piid 52447/52455，均 USAGE_ALARM started）。用户点关闭后只停了一个（52455 10s 内 stopped），另一个（52447）持续播放约 2 分钟直到再干预/force-stop。推测：`RingtoneService.player` 是单成员变量，二次 `startRinging` 覆盖引用后 `stopRinging()` 只能停最后一个，前一个泄漏。真实用户单条布防不触发，但「宁可多响不可不响」的兜底设计会让双布防场景偶发——需修（如在 `startRinging` 前 stop 并 release 已有 player，或维护 player 集合）。未复现脚本验证，待构造单测或真机复现
 - **家地址 geocode 无城市限定会解析到异地**：`CachedEtaSource.resolveOrigin` 走 `client.geocode(homeAddress, key)` 未传 `city`，输入拼音/短地名「中关村」时高德首选宁夏中卫同名村（105.17,37.49），ETA 838 分钟异常。`MeFragment` 的 POI 搜索选点路径会把坐标直接落库不受影响；纯手填文本路径有风险，评估是否传 `user.getCity()` 限定
 - **`AMAP_KEY` 已配好**（用户 key，存取于 `wakewise_byok_enc` 加密库，设置页显示"你的配置生效中"）；直调高德 API 复核 key 有效（北京中关村→北京西站驾车 61 分钟）。ETA 链路真机验证也已通过：重算后 `modelVersion=QUANTILE_V1+CAL(n=1)+ETA`、`traffic_cache` 落 AMAP 快照
