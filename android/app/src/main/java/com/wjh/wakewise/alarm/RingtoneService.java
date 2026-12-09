@@ -189,6 +189,10 @@ public class RingtoneService extends Service {
     }
 
     private void startSound() {
+        // 先释放上一轮 player：双布防/重复 startRinging 会二次进入此处，
+        // 旧代码直接 player = new MediaPlayer() 覆盖引用，前一个实例永久泄漏
+        // 且 stopRinging() 只能停最后一个 → 用户点了关闭仍在响（真机事故 2026-12-09）
+        releasePlayer();
         try {
             Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
             if (uri == null) {
@@ -209,6 +213,26 @@ public class RingtoneService extends Service {
                 player = null;
             }
         }
+    }
+
+    /** 释放当前 player（幂等；任何异常吞掉——释放失败不影响主链路）。 */
+    private void releasePlayer() {
+        if (player == null) {
+            return;
+        }
+        try {
+            if (player.isPlaying()) {
+                player.stop();
+            }
+        } catch (Exception ignored) {
+            // 已释放/未初始化：忽略
+        }
+        try {
+            player.release();
+        } catch (Exception ignored) {
+            // 重复释放：忽略
+        }
+        player = null;
     }
 
     private void startVibration() {
@@ -246,16 +270,7 @@ public class RingtoneService extends Service {
             rampHandler.removeCallbacksAndMessages(null);
             rampHandler = null;
         }
-        if (player != null) {
-            try {
-                if (player.isPlaying()) {
-                    player.stop();
-                }
-                player.release();
-            } catch (Exception ignored) {
-            }
-            player = null;
-        }
+        releasePlayer();
         if (vibrator != null) {
             vibrator.cancel();
             vibrator = null;
@@ -274,13 +289,7 @@ public class RingtoneService extends Service {
             rampHandler.removeCallbacksAndMessages(null);
             rampHandler = null;
         }
-        if (player != null) {
-            try {
-                player.release();
-            } catch (Exception ignored) {
-            }
-            player = null;
-        }
+        releasePlayer();
         if (vibrator != null) {
             vibrator.cancel();
         }
