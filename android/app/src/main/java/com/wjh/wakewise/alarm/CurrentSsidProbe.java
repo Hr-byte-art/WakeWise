@@ -17,9 +17,10 @@ import android.os.Build;
  * <ul>
  *   <li>API ≥ 31：{@code ConnectivityManager.getActiveNetwork()} +
  *       {@code NetworkCapabilities.getTransportInfo()} 判 {@link WifiInfo} 后调
- *       {@code getSSID()}。该读法官方宣称无需精确定位权限即可拿到真实 SSID，但真实权限矩阵
- *       <b>待真机核实</b>——未核实前家 SSID 匹配可能拿不到（null），此时家 SSID 自动学习
- *       兜底退化为手填才生效。</li>
+ *       {@code getSSID()}；拿不到（非 WiFi / SSID 被遮蔽）时回落 {@code WifiManager}
+ *       老读法。<b>2026-12-09 一加 Android 16 实测</b>：getTransportInfo 返回
+ *       {@code <unknown ssid>}（被系统遮蔽），有 FINE 权限时 getConnectionInfo() 才拿得到
+ *       真实 SSID——故门口/到达判定若要可靠匹配，必须持有 FINE 权限。</li>
  *   <li>API &lt; 31：{@code WifiManager.getConnectionInfo().getSSID()}（该路径需要定位
  *       权限，无权限时通常返回 "&lt;unknown ssid>"，剥完即 null）。</li>
  * </ul>
@@ -54,10 +55,18 @@ public final class CurrentSsidProbe {
                     return null;
                 }
                 NetworkCapabilities caps = cm.getNetworkCapabilities(network);
-                if (caps == null || !(caps.getTransportInfo() instanceof WifiInfo)) {
-                    return null;
+                if (caps != null && caps.getTransportInfo() instanceof WifiInfo) {
+                    String stripped = strip(((WifiInfo) caps.getTransportInfo()).getSSID());
+                    if (stripped != null) {
+                        return stripped;
+                    }
                 }
-                return strip(((WifiInfo) caps.getTransportInfo()).getSSID());
+                // 回落：主动网络此刻不是 WiFi，或 API 36 上 getTransportInfo 的 SSID 被
+                // 遮蔽成 <unknown ssid>（2026-12-09 一加 Android 16 实测）。有 FINE 权限时
+                // WifiManager.getConnectionInfo() 老读法能拿到真实 SSID。
+                WifiManager wm = context.getSystemService(WifiManager.class);
+                return wm == null || wm.getConnectionInfo() == null
+                        ? null : strip(wm.getConnectionInfo().getSSID());
             }
             // API < 31：走 WifiManager 老读法
             WifiManager wm = context.getSystemService(WifiManager.class);

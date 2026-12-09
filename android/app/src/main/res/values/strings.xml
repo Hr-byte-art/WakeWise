@@ -225,6 +225,13 @@
     <!-- 出门检测（家/公司 WiFi SSID，可选；DepartureTrackerService 按此判定出门/到达） -->
     <string name="me_section_wifi">出门检测（可选）</string>
     <string name="me_wifi_desc">填了会在闹钟关闭后自动检测出门/到达，不填则仅手动打卡</string>
+    <string name="me_wifi_pick">从附近 WiFi 中选</string>
+    <string name="me_wifi_scan_permission_rationale">需要定位权限才能扫描附近 Wi-Fi，用于让你直接选择家/公司网络（也用于判断是否离开家、到达公司）。</string>
+    <string name="me_wifi_use_current">用当前连接的 WiFi（%1$s）</string>
+    <string name="me_wifi_scan_empty">读不到附近 Wi-Fi（需开启定位和 Wi-Fi），请手动填写</string>
+    <string name="me_wifi_scan_failed">扫描失败，请手动填写</string>
+    <string name="me_wifi_pick_title_home">选择家里的 WiFi</string>
+    <string name="me_wifi_pick_title_work">选择公司的 WiFi</string>
     <string name="me_wifi_home_hint">家里 WiFi 的名称（可选）</string>
     <string name="me_wifi_work_hint">公司 WiFi 的名称（可选）</string>
     <string name="me_row_main_color_title">常穿主色</string>

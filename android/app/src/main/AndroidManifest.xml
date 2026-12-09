@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 读取 WiFi 状态（getScanResults 必需，与 ACCESS_FINE_LOCATION 配套） -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <!-- 电池优化白名单：ColorOS 等 OEM 深睡时会把第三方闹钟扣到亮屏才投递（真机实证） -->
@@ -12,6 +14,10 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- 常驻地址定位选点：粗定位（百米级）足够，运行时按需申请，拒绝走手动输入兜底 -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- 「我的」页附近 WiFi 列表选择：getScanResults()/startScan() 即使 targetSdk≥33 也强制要求
+         FINE 定位（官方文档明文）；仅在点「从附近 WiFi 中选」时申请，不做持续定位。
+         不给 NEARBY_WIFI_DEVICES 标 neverForLocation——本应用确实用 WiFi 推导离家/到达，那是位置推导。 -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />

@@ -60,6 +60,14 @@ public class MeFragment extends Fragment {
                 }
             });
 
+    /** WiFi 扫描授权：FINE 权限（getScanResults 强制要求），granted 后继续选点。 */
+    private final ActivityResultLauncher<String> wifiScanPermission =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted ->
+                    promptWifiPick(granted));
+
+    /** 待选 WiFi 归属：true=家，false=公司。授权回调异步返回时靠它判断。 */
+    private boolean pickForHome = true;
+
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
@@ -91,6 +99,9 @@ public class MeFragment extends Fragment {
                         binding.inputWifiWorkSsid.getText().toString());
             }
         });
+        // 「从附近 WiFi 中选」：FINE 权限按需申请 → 扫描列表点选（手填仍保留）
+        binding.layoutWifiHomeSsid.setEndIconOnClickListener(v -> beginWifiPick(true));
+        binding.layoutWifiWorkSsid.setEndIconOnClickListener(v -> beginWifiPick(false));
         renderExactAlarmState();
         return binding.getRoot();
     }
@@ -418,6 +429,81 @@ public class MeFragment extends Fragment {
     }
 
     /** 常驻地址（家）设置：手动输入（留空清除）+ 定位当前位置（坐标选点）。 */
+    // ------------------------------------------------------------------ 附近 WiFi 选择
+
+    /** 入口：已有 FINE 权限直接选，否则带说明申请（拒绝即提示手填）。 */
+    private void beginWifiPick(boolean home) {
+        pickForHome = home;
+        if (androidx.core.content.ContextCompat.checkSelfPermission(requireContext(),
+                android.Manifest.permission.ACCESS_FINE_LOCATION)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            promptWifiPick(true);
+            return;
+        }
+        new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                .setTitle(getString(pickForHome
+                        ? R.string.me_wifi_pick_title_home : R.string.me_wifi_pick_title_work))
+                .setMessage(R.string.me_wifi_scan_permission_rationale)
+                .setPositiveButton(android.R.string.ok, (d, w) ->
+                        wifiScanPermission.launch(android.Manifest.permission.ACCESS_FINE_LOCATION))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    /** 扫描并弹列表（后台扫描，结果回主线程弹框）。 */
+    private void promptWifiPick(boolean granted) {
+        if (!granted) {
+            Toast.makeText(requireContext(), R.string.me_wifi_scan_empty, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        com.wjh.wakewise.common.Async.run(() -> {
+            java.util.List<String> ssids =
+                    com.wjh.wakewise.alarm.NearbyWifiScanner.scan(requireContext());
+            String current = com.wjh.wakewise.alarm.CurrentSsidProbe.currentSsid(requireContext());
+            com.wjh.wakewise.common.Async.main(() -> {
+                if (binding == null) {
+                    return;
+                }
+                if (ssids.isEmpty() && (current == null || current.isBlank())) {
+                    Toast.makeText(requireContext(), R.string.me_wifi_scan_empty, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                showWifiPickDialog(ssids, current);
+            });
+        });
+    }
+
+    private void showWifiPickDialog(java.util.List<String> ssids, String current) {
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        java.util.List<String> values = new java.util.ArrayList<>();
+        if (current != null && !current.isBlank()) {
+            labels.add(getString(R.string.me_wifi_use_current, current));
+            values.add(current);
+        }
+        for (String s : ssids) {
+            if (current != null && s.equals(current)) {
+                continue; // 已作为快捷项出现，不重复列
+            }
+            labels.add(s);
+            values.add(s);
+        }
+        new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                .setTitle(getString(pickForHome
+                        ? R.string.me_wifi_pick_title_home : R.string.me_wifi_pick_title_work))
+                .setItems(labels.toArray(new String[0]), (d, which) -> {
+                    String ssid = values.get(which);
+                    if (pickForHome) {
+                        binding.inputWifiHomeSsid.setText(ssid);
+                        com.wjh.wakewise.domain.WifiPrefs.setHomeSsid(requireContext(), ssid);
+                    } else {
+                        binding.inputWifiWorkSsid.setText(ssid);
+                        com.wjh.wakewise.domain.WifiPrefs.setWorkSsid(requireContext(), ssid);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
     private void promptHomeAddress() {
         DialogHomeLocationBinding dialog = DialogHomeLocationBinding.inflate(getLayoutInflater());
         dialog.inputAddress.setText(currentHomeAddress == null ? "" : currentHomeAddress);
