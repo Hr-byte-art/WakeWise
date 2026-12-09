@@ -71,11 +71,12 @@ public class MeFragment extends Fragment {
                              @Nullable Bundle savedInstanceState) {
         binding = FragmentMeBinding.inflate(inflater, container, false);
         binding.btnHomeAddress.setOnClickListener(v -> promptHomeAddress());
-        binding.btnMainColor.setOnClickListener(v -> promptMainColor());
-        binding.btnOccasion.setOnClickListener(v -> promptOccasion());
+        // 画像速览 chip：城市 / 常穿主色 / 场合，点开各自的既有对话框
+        binding.chipCity.setOnClickListener(v -> promptCity());
+        binding.chipColor.setOnClickListener(v -> promptMainColor());
+        binding.chipOccasion.setOnClickListener(v -> promptOccasion());
         binding.btnWardrobe.setOnClickListener(v ->
                 startActivity(new android.content.Intent(requireContext(), WardrobeActivity.class)));
-        binding.btnCity.setOnClickListener(v -> promptCity());
         binding.btnSettings.setOnClickListener(v -> {
             if (getActivity() instanceof MainActivity main) {
                 main.openSettings();
@@ -93,6 +94,13 @@ public class MeFragment extends Fragment {
         // 「从附近 WiFi 中选」：FINE 权限按需申请 → 扫描列表点选（手填仍保留）
         // 目的地 WiFi 已移到每个闹钟自己的编辑页（不同闹钟不同目的地），全局只留出发地
         binding.layoutWifiHomeSsid.setEndIconOnClickListener(v -> beginWifiPick());
+        // 无定位权限时出门检测整体不启动（读不到家 SSID），此处提示并可一键申请
+        binding.txtWifiPermission.setOnClickListener(v -> {
+            if (!com.wjh.wakewise.alarm.DepartureTrackerService.hasLocationPermission(requireContext())) {
+                wifiScanPermission.launch(android.Manifest.permission.ACCESS_FINE_LOCATION);
+            }
+        });
+        renderWifiPermissionState();
         renderExactAlarmState();
         return binding.getRoot();
     }
@@ -119,6 +127,18 @@ public class MeFragment extends Fragment {
         binding.txtExactAlarmValue.setText(ignored
                 ? R.string.me_row_exact_alarm_sub_on
                 : R.string.me_row_exact_alarm_sub_off);
+    }
+
+    /** 出门检测权限状态：无 FINE 时显示「未启用 + 可点申请」，有则显示已启用。 */
+    private void renderWifiPermissionState() {
+        if (binding == null) {
+            return;
+        }
+        boolean granted = com.wjh.wakewise.alarm.DepartureTrackerService
+                .hasLocationPermission(requireContext());
+        binding.txtWifiPermission.setText(granted
+                ? R.string.me_wifi_perm_ok : R.string.me_wifi_perm_needed);
+        binding.txtWifiPermission.setVisibility(android.view.View.VISIBLE);
     }
 
     private boolean canScheduleExact() {
@@ -229,13 +249,13 @@ public class MeFragment extends Fragment {
             return;
         }
         String mainColorShown = profile.getMainColor() == null ? null : profile.getMainColor().trim();
-        binding.txtMainColorValue.setText(mainColorShown == null || mainColorShown.isBlank()
+        binding.txtChipColor.setText(mainColorShown == null || mainColorShown.isBlank()
                         || !com.wjh.wakewise.core.weather.ColorHarmony.known(mainColorShown)
-                ? getString(R.string.me_row_main_color_sub) : mainColorShown);
-        binding.txtOccasionValue.setText(occasionLabel(profile.getOccasion()));
+                ? getString(R.string.me_chip_unset) : mainColorShown);
+        binding.txtChipOccasion.setText(occasionLabel(profile.getOccasion()));
         currentHomeAddress = profile.getHomeAddress();
-        binding.txtCityValue.setText(profile.getCity() == null || profile.getCity().isBlank()
-                ? getString(R.string.me_row_city_sub)
+        binding.txtChipCity.setText(profile.getCity() == null || profile.getCity().isBlank()
+                ? getString(R.string.me_chip_unset)
                 : profile.getCity());
         renderHomeAddress();
         // 出发地 SSID 回显（未配置显示空，hint 兜底）；正在编辑的字段不回灌，避免打断输入
@@ -244,7 +264,7 @@ public class MeFragment extends Fragment {
         }
     }
 
-    /** 场合代码 → 展示名（未知/null 显示副标题占位）。 */
+    /** 场合代码 → 展示名（null 即日常，速览 chip 用短名，长说明只在对话框里）。 */
     private String occasionLabel(String occasion) {
         if ("COMMUTE".equals(occasion)) {
             return getString(R.string.me_occasion_commute);
@@ -252,7 +272,7 @@ public class MeFragment extends Fragment {
         if ("SPORT".equals(occasion)) {
             return getString(R.string.me_occasion_sport);
         }
-        return getString(R.string.me_row_occasion_sub);
+        return getString(R.string.me_occasion_casual);
     }
 
     /** 场合偏好设置：单选对话框（通勤/日常/运动）；日常即清除场合（null）。 */
@@ -292,7 +312,7 @@ public class MeFragment extends Fragment {
                 if (binding == null) {
                     return;
                 }
-                binding.txtOccasionValue.setText(occasionLabel(occasion));
+                binding.txtChipOccasion.setText(occasionLabel(occasion));
                 Toast.makeText(requireContext(),
                         getString(R.string.me_occasion_saved, occasionLabel(occasion)),
                         Toast.LENGTH_SHORT).show();
@@ -338,8 +358,8 @@ public class MeFragment extends Fragment {
                 if (binding == null) {
                     return;
                 }
-                binding.txtMainColorValue.setText(mainColor == null
-                        ? getString(R.string.me_row_main_color_sub) : mainColor);
+                binding.txtChipColor.setText(mainColor == null
+                        ? getString(R.string.me_chip_unset) : mainColor);
                 Toast.makeText(requireContext(),
                         mainColor == null ? getString(R.string.me_main_color_cleared)
                                 : getString(R.string.me_main_color_saved, mainColor),
@@ -381,7 +401,7 @@ public class MeFragment extends Fragment {
                 if (binding == null) {
                     return;
                 }
-                binding.txtCityValue.setText(city);
+                binding.txtChipCity.setText(city);
                 Toast.makeText(requireContext(), getString(R.string.me_city_saved, city),
                         Toast.LENGTH_SHORT).show();
                 // 触发一次本地重排：天气快照作废重拉 + 评估计划

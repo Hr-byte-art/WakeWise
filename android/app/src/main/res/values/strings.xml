@@ -128,6 +128,7 @@
 
     <!-- 负一屏（我的） -->
     <string name="me_title">我的</string>
+    <string name="me_local_note">本地运行 · 无需账号 · 数据只在本机</string>
 
     <string name="label_automation_hint">闹钟调整方式（AI 建议提前多少时，要不要先问你）</string>
     <string name="me_back">返回</string>
@@ -212,11 +213,14 @@
     <string name="me_section_more">服务与维护</string>
     <string name="me_row_city_title">城市</string>
     <string name="me_row_city_sub">决定天气数据位置</string>
+    <string name="me_chip_unset">未设置</string>
     <string name="me_row_home_title">常驻地址（家）</string>
     <string name="me_row_home_sub">真实通勤时间的出发点</string>
     <!-- 出门检测（家/公司 WiFi SSID，可选；DepartureTrackerService 按此判定出门/到达） -->
     <string name="me_section_wifi">出门检测（可选）</string>
     <string name="me_wifi_desc">填了会在闹钟关闭后自动检测出门；目的地 WiFi 在各自闹钟里配置，不填则仅手动打卡</string>
+    <string name="me_wifi_perm_needed">出门自动检测未启用：需要定位权限才能识别家 WiFi。点此开启 ›</string>
+    <string name="me_wifi_perm_ok">出门自动检测已启用</string>
     <string name="me_wifi_pick">从附近 WiFi 中选</string>
     <string name="me_wifi_scan_permission_rationale">需要定位权限才能扫描附近 Wi-Fi，用于让你直接选择家/公司网络（也用于判断是否离开家、到达公司）。</string>
     <string name="me_wifi_use_current">用当前连接的 WiFi（%1$s）</string>

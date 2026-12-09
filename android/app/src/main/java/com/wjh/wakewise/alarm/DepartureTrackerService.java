@@ -83,10 +83,20 @@ public class DepartureTrackerService extends Service {
     /**
      * 静态便捷入口：关闹钟流程挂接点调用。planId 为空（本地兜底闹钟）直接跳过。
      * 整体 try-catch 吞异常——启动失败绝不影响关闹钟主流程（红线）。
+     *
+     * <p>无定位权限时不启动：判定「断的是不是家网」必须读当前 SSID，而 Android 16
+     * 实测无 FINE 权限读不到（只返回 {@code <unknown ssid>}）。此时若仍启动，服务会
+     * 永远等不到家网信号而静默失效——不如干脆不启动，由「我的」页提示用户授权
+     * （宁可没有自动样本，也不产生误报样本；也不做「任意 WiFi 断开即出门」的降级，
+     * 那会把客厅走动/双频切换当成出门）。</p>
      */
     public static void start(Context context, String planId) {
         try {
             if (planId == null || planId.isEmpty()) {
+                return;
+            }
+            if (!hasLocationPermission(context)) {
+                // 无权限：不启动服务，手动打卡照常可用（红线）
                 return;
             }
             Intent intent = new Intent(context, DepartureTrackerService.class);
@@ -94,6 +104,17 @@ public class DepartureTrackerService extends Service {
             ContextCompat.startForegroundService(context, intent);
         } catch (Exception ignored) {
             // 红线：出门检测启动失败静默降级，手动打卡兜底
+        }
+    }
+
+    /** 出门检测能否工作：读当前 SSID（判家网归属）需要精确定位权限。 */
+    public static boolean hasLocationPermission(Context context) {
+        try {
+            return ContextCompat.checkSelfPermission(context,
+                    android.Manifest.permission.ACCESS_FINE_LOCATION)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        } catch (Exception e) {
+            return false;
         }
     }
 
