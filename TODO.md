@@ -66,6 +66,8 @@
   - [ ] **响铃时未连 WiFi 的降级路径**：纯手动打卡照常（红线复验）
   - [x] **CurrentSsidProbe 在 API≥31 无定位权限时能否拿到真实 SSID**（2026-12-09 实测答案：**不能**——一加 Android 16 上 `getTransportInfo().getSSID()` 返回 `<unknown ssid>` 被系统遮蔽；有 FINE 权限时回落 `WifiManager.getConnectionInfo()` 老读法才拿得到。已修探针加该回落（`3203dd1`）。**结论：家门口/到达判定的 SSID 匹配依赖 FINE 权限**，与"不申请 FINE"的原设计冲突——见下方待办）
 
+**FINE 权限策略已落地（2026-12-09，`d417b8e`，A 方案）**：无定位权限时 `DepartureTrackerService.start` 直接不启动（读不到家 SSID 就别空转），「我的」页出门检测卡片显示「未启用 + 点此开启」并可一键申请系统权限。不做「任意 WiFi 断开即出门」的降级——客厅走动/双频切换会被误判为出门、污染样本。真机已验证三态流转（撤销→未启用→点提示→系统弹窗→已启用）。
+
 **学习粒度修正（2026-12-09，`cec4b2e` + `633fa9a`）**：用户指出「一个 App 一套学习、只有一个闹钟能用」的问题。修正为——
 - **目的地 WiFi 从全局移到闹钟**（`AlarmEntity.destWifiSsid`，Room v11）：不同闹钟不同目的地，编辑页各自配置 + 附近 WiFi 点选；「我的」页只留出发地 WiFi，文案改「出发地 WiFi（家，可选）」
 - **COMMUTE_DURATION 按闹钟分段**（`segmentKey=ALARM:<id>`）：通勤是路线的属性，家→公司 vs 家→机场须各学各的；`priorsFor(alarmId)` 只注入该闹钟的比率
