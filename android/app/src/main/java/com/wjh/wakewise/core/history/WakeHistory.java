@@ -72,6 +72,12 @@ public class WakeHistory {
                     leftHomeAt = occurredAt;
                 }
             }
+            case "USER_ARRIVED" -> {
+                // 字段级幂等：重放/重复上报只记第一次到达时刻（同 USER_LEFT_HOME 语义）
+                if (arrivedAt == null) {
+                    arrivedAt = occurredAt;
+                }
+            }
             default -> { /* 未知事件由调用方记日志，这里不动状态 */ }
         }
     }

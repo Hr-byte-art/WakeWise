@@ -105,4 +105,45 @@ public class WakeHistoryTest {
         assertThat(h.getSnoozeCount()).isZero();
         assertThat(h.getOutcome()).isEqualTo("UNKNOWN");
     }
+
+    @Test
+    public void arrivedKeepsFirstWriteOnReplay() {
+        // 重放/重复上报只记第一次到达时刻（同 USER_LEFT_HOME 的字段级幂等语义）
+        WakeHistory h = new WakeHistory();
+        h.applyDeviceEvent("USER_ARRIVED", T0.plusSeconds(2400), TARGET);
+        h.applyDeviceEvent("USER_ARRIVED", T0.plusSeconds(3000), TARGET);
+        assertThat(h.getArrivedAt()).isEqualTo(T0.plusSeconds(2400));
+    }
+
+    @Test
+    public void arrivedBeforeLeftHomeStillRecorded() {
+        // 极端乱序：WiFi 连上先于断连判定，两个事件各自保首次，互不覆盖
+        WakeHistory h = new WakeHistory();
+        h.applyDeviceEvent("USER_ARRIVED", T0.plusSeconds(2400), TARGET);
+        h.applyDeviceEvent("USER_LEFT_HOME", T0.plusSeconds(1800), TARGET);
+        assertThat(h.getArrivedAt()).isEqualTo(T0.plusSeconds(2400));
+        assertThat(h.getLeftHomeAt()).isEqualTo(T0.plusSeconds(1800));
+    }
+
+    @Test
+    public void unknownEventTypeLeavesArrivedNull() {
+        // 未知事件不动状态，arrivedAt 不得被误写
+        WakeHistory h = new WakeHistory();
+        h.applyDeviceEvent("SOMETHING_ELSE", T0.plusSeconds(2400), TARGET);
+        assertThat(h.getArrivedAt()).isNull();
+    }
+
+    @Test
+    public void arrivedAfterDismissedNormalOrder() {
+        // 正常序：响铃→关闭→出门→到达，四字段齐备
+        WakeHistory h = new WakeHistory();
+        h.applyDeviceEvent("ALARM_FIRED", T0, TARGET);
+        h.applyDeviceEvent("ALARM_DISMISSED", T0.plusSeconds(600), TARGET);
+        h.applyDeviceEvent("USER_LEFT_HOME", T0.plusSeconds(1800), TARGET);
+        h.applyDeviceEvent("USER_ARRIVED", T0.plusSeconds(2400), TARGET);
+        assertThat(h.getTriggeredAt()).isEqualTo(T0);
+        assertThat(h.getDismissedAt()).isEqualTo(T0.plusSeconds(600));
+        assertThat(h.getLeftHomeAt()).isEqualTo(T0.plusSeconds(1800));
+        assertThat(h.getArrivedAt()).isEqualTo(T0.plusSeconds(2400));
+    }
 }
