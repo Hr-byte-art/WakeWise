@@ -42,18 +42,27 @@ public class DecisionEngine {
 
     /**
      * 个人行为先验：起床延迟 P50/P90（分钟）与校准样本数（0 即未校准，用固定先验）；
-     * 准备时长用"实际/设定"的比率 P50/P90 与样本数（比率 1.0 / 1.25 即未校准，与固定系数等价）。
-     * 由行为学习从 wake_history 真实样本校准后注入。
+     * 准备时长用"实际/设定"的比率 P50/P90 与样本数（比率 1.0 / 1.25 即未校准，与固定系数等价）；
+     * 通勤时长只校"实际/设定"的比率 P50（尾部由 TRAVEL_P90_FACTOR 承担，故 commuteRatioP90
+     * 先验恒 1.0 = 未校准）。由行为学习从 wake_history 真实样本校准后注入。
      */
     public record BehavioralPriors(double wakeLatencyP50Min, double wakeLatencyP90Min, int sampleCount,
-                                   double prepRatioP50, double prepRatioP90, int prepSampleCount) {
+                                   double prepRatioP50, double prepRatioP90, int prepSampleCount,
+                                   double commuteRatioP50, double commuteRatioP90, int commuteSampleCount) {
         public static final BehavioralPriors DEFAULTS =
                 new BehavioralPriors(WAKE_LATENCY_P50_MIN, WAKE_LATENCY_P90_MIN, 0,
-                        1.0, PREP_P90_FACTOR, 0);
+                        1.0, PREP_P90_FACTOR, 0, 1.0, 1.0, 0);
 
         /** 旧三参签名兼容：prep 未校准（比率 1.0 + 固定尾部系数 1.25），既有调用点零改动。 */
         public BehavioralPriors(double wakeLatencyP50Min, double wakeLatencyP90Min, int sampleCount) {
-            this(wakeLatencyP50Min, wakeLatencyP90Min, sampleCount, 1.0, PREP_P90_FACTOR, 0);
+            this(wakeLatencyP50Min, wakeLatencyP90Min, sampleCount, 1.0, PREP_P90_FACTOR, 0, 1.0, 1.0, 0);
+        }
+
+        /** 旧六参签名兼容：commute 未校准（比率 1.0 / 1.0，样本 0），引擎输出与通勤校准时代之前逐字节一致。 */
+        public BehavioralPriors(double wakeLatencyP50Min, double wakeLatencyP90Min, int sampleCount,
+                                double prepRatioP50, double prepRatioP90, int prepSampleCount) {
+            this(wakeLatencyP50Min, wakeLatencyP90Min, sampleCount,
+                    prepRatioP50, prepRatioP90, prepSampleCount, 1.0, 1.0, 0);
         }
     }
 
@@ -125,9 +134,12 @@ public class DecisionEngine {
         double prepSigma = prepP50 * (priors.prepRatioP90() - priors.prepRatioP50()) / NORMAL_P90_Z;
         double prepQuantile = prepP50 + z * prepSigma;
 
-        double travelP50 = realTravel
+        // 通勤时长 = 手填/ETA × 校准比率（未校准比率 1.0 恒等，与固定系数时代逐字节一致）；
+        // 只在样本数 > 0 时显式乘法，让"通勤已校准"的语义可见（与 PREP 的写法对齐）
+        double travelP50 = (realTravel
                 ? Math.max(0, travel.durationMinutes())
-                : Math.max(0, rule.getCommuteMinutes());
+                : Math.max(0, rule.getCommuteMinutes()))
+                * (priors.commuteSampleCount() > 0 ? priors.commuteRatioP50() : 1.0);
         Alarm.TravelMode mode = alarm.getTravelMode() == null ? Alarm.TravelMode.NONE : alarm.getTravelMode();
         double travelBaseP90 = travelP50 * TRAVEL_P90_FACTOR.getOrDefault(mode, 1.0);
         double weatherTrail = weather.heavy() ? RAIN_TRAVEL_TRAIL_HEAVY
@@ -217,6 +229,9 @@ public class DecisionEngine {
         }
         if (priors.prepSampleCount() > 0) {
             modelVersion += "+PREP(n=" + priors.prepSampleCount() + ")";
+        }
+        if (priors.commuteSampleCount() > 0) {
+            modelVersion += "+COMMUTE(n=" + priors.commuteSampleCount() + ")";
         }
         if (realTravel) {
             modelVersion += "+ETA";

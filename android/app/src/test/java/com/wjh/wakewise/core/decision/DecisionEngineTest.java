@@ -285,4 +285,44 @@ public class DecisionEngineTest {
         Instant calibrated = engine.baselineWakeAt(rule, target, doublePrep);
         assertThat(ChronoUnit.MINUTES.between(calibrated, manual)).isEqualTo(30);
     }
+
+    // ------------------------------------------------------------------ 通勤时长比率校准
+
+    @Test
+    public void commutePriorAppliesRatioToTravelP50() {
+        WeatherRisk clear = new WeatherRisk(true, WeatherRisk.LEVEL_NONE, 0.02, 0, 26, 0, null, 0.95);
+        AlarmRule rule = rule(40); // 设定通勤 40 分钟
+        // 比率 1.25：实际通勤被认为是 40 × 1.25 = 50 分钟，evaluate 内基准唤醒应早 10 分钟
+        DecisionEngine.BehavioralPriors slowCommute = new DecisionEngine.BehavioralPriors(
+                4, 8, 0, 1.0, 1.25, 0, 1.25, 1.0, 5);
+
+        WakePlan defaultPlan = engine.evaluate(alarm(Alarm.TravelMode.TRANSIT), rule, user(), clear, target, null);
+        WakePlan calibrated = engine.evaluate(alarm(Alarm.TravelMode.TRANSIT), rule, user(), clear, target, null,
+                slowCommute);
+        assertThat(ChronoUnit.MINUTES.between(calibrated.baselineWakeAt(), defaultPlan.baselineWakeAt()))
+                .isEqualTo(10);
+        assertThat(calibrated.recommendedWakeAt()).isBeforeOrEqualTo(defaultPlan.recommendedWakeAt());
+
+        // 未校准（commuteSampleCount=0）逐字节恒等：冷启动对老用户零感知
+        WakePlan uncalibrated = engine.evaluate(alarm(Alarm.TravelMode.TRANSIT), rule, user(), clear, target, null,
+                new DecisionEngine.BehavioralPriors(4, 8, 0, 1.0, 1.25, 0, 1.25, 1.0, 0));
+        assertThat(uncalibrated.baselineWakeAt()).isEqualTo(defaultPlan.baselineWakeAt());
+        assertThat(uncalibrated.recommendedWakeAt()).isEqualTo(defaultPlan.recommendedWakeAt());
+    }
+
+    @Test
+    public void modelVersionAppendsCommuteWhenCalibrated() {
+        WeatherRisk clear = new WeatherRisk(true, WeatherRisk.LEVEL_NONE, 0.02, 0, 26, 0, null, 0.95);
+        DecisionEngine.BehavioralPriors calibrated = new DecisionEngine.BehavioralPriors(
+                4, 8, 6, 1.0, 1.25, 5, 1.25, 1.0, 5);
+        WakePlan plan = engine.evaluate(alarm(Alarm.TravelMode.TRANSIT), rule(40), user(), clear, target, null,
+                calibrated);
+        // 拼接顺序：+CAL → +PREP → +COMMUTE → +ETA
+        assertThat(plan.modelVersion()).isEqualTo("QUANTILE_V1+CAL(n=6)+PREP(n=5)+COMMUTE(n=5)");
+
+        // 旧六参签名（commute 未校准 1.0/1.0/0）不标 +COMMUTE：既有锚定回归
+        WakePlan noCommute = engine.evaluate(alarm(Alarm.TravelMode.TRANSIT), rule(40), user(), clear, target, null,
+                new DecisionEngine.BehavioralPriors(4, 8, 6, 1.0, 1.25, 5));
+        assertThat(noCommute.modelVersion()).isEqualTo("QUANTILE_V1+CAL(n=6)+PREP(n=5)");
+    }
 }

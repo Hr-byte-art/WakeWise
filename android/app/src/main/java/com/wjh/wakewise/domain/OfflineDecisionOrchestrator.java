@@ -3,6 +3,7 @@ package com.wjh.wakewise.domain;
 import com.wjh.wakewise.core.alarm.Recurrence;
 import com.wjh.wakewise.core.ai.ExplanationGenerator;
 import com.wjh.wakewise.core.ai.LlmEndpoint;
+import com.wjh.wakewise.core.behavior.CommuteDurationEstimator;
 import com.wjh.wakewise.core.behavior.PrepDurationEstimator;
 import com.wjh.wakewise.core.behavior.WakeLatencyEstimator;
 import com.wjh.wakewise.core.decision.DecisionEngine;
@@ -53,9 +54,11 @@ public class OfflineDecisionOrchestrator {
 
     /** 行为学习参数（后端 wakewise.behavior.* 默认值）。 */
     public record BehaviorConfig(int minSamples, int shrinkageK, int maxSamples, double capMinutes,
-                                 int prepMinSamples, int prepShrinkageK, int prepMaxSamples, double prepCapMinutes) {
+                                 int prepMinSamples, int prepShrinkageK, int prepMaxSamples, double prepCapMinutes,
+                                 int commuteMinSamples, int commuteShrinkageK, int commuteMaxSamples,
+                                 double commuteCapMinutes) {
         public static BehaviorConfig defaults() {
-            return new BehaviorConfig(5, 5, 30, 60, 5, 5, 30, 180);
+            return new BehaviorConfig(5, 5, 30, 60, 5, 5, 30, 180, 5, 5, 30, 180);
         }
     }
 
@@ -373,10 +376,40 @@ public class OfflineDecisionOrchestrator {
         }
     }
 
-    /** 重算通勤时长比率并 upsert（Task 4：CommuteDurationEstimator + COMMUTE_DURATION 先验注入）。 */
+    /** 重算通勤时长比率并 upsert（比率按各闹钟当前设定折算；任务 3 事件接线的空方法在此填充）。 */
     public void recalibrateCommuteDuration() {
-        // TODO(Task 4): 查 recentCommuteSamples → leftHomeAt→arrivedAt 折算样本 → COMMUTE_SHRINK_V1 估计 → upsert。
-        // 本任务只保证事件接线静默：空实现绝不抛异常（"AI 可以失败，闹钟不能"）。
+        List<com.wjh.wakewise.core.history.WakeHistory> histories =
+                store.recentCommuteSamples(behaviorConfig.commuteMaxSamples());
+        java.util.Map<String, Integer> commuteByAlarm = new java.util.HashMap<>();
+        List<CommuteDurationEstimator.Sample> samples = new java.util.ArrayList<>();
+        for (com.wjh.wakewise.core.history.WakeHistory h : histories) {
+            if (!h.getLeftHomeAt().isBefore(h.getArrivedAt())) {
+                continue;
+            }
+            Integer configured = commuteByAlarm.computeIfAbsent(h.getAlarmId(), alarmId -> {
+                AlarmRule rule = store.findRuleByAlarmId(alarmId);
+                return rule == null ? null : rule.getCommuteMinutes();
+            });
+            if (configured == null) {
+                continue;
+            }
+            samples.add(new CommuteDurationEstimator.Sample(h.getScheduledAt(),
+                    Duration.between(h.getLeftHomeAt(), h.getArrivedAt()).toSeconds() / 60.0,
+                    configured));
+        }
+        CommuteDurationEstimator.Estimate estimate = CommuteDurationEstimator.estimate(samples,
+                behaviorConfig.commuteMinSamples(), behaviorConfig.commuteMaxSamples(),
+                behaviorConfig.commuteShrinkageK(), behaviorConfig.commuteCapMinutes());
+
+        Instant lastSampleAt = histories.stream()
+                .map(com.wjh.wakewise.core.history.WakeHistory::getScheduledAt)
+                .filter(java.util.Objects::nonNull)
+                .max(java.util.Comparator.naturalOrder())
+                .orElse(null);
+        store.upsertBehaviorLearning(
+                com.wjh.wakewise.core.common.Ids.newId(), "COMMUTE_DURATION",
+                estimate.ratioP50(), estimate.variance(), estimate.sampleCount(),
+                lastSampleAt, CommuteDurationEstimator.ALGORITHM_VERSION);
     }
 
     /** 重算起床延迟并 upsert（样本不足时同样写入先验值，sampleCount 如实）。 */
@@ -450,12 +483,26 @@ public class OfflineDecisionOrchestrator {
         // prep 另加样本数门槛：不足即用默认比率 1.0/1.25（冷启动零感知的结构性保证）
         if (prepRow == null || !PrepDurationEstimator.ALGORITHM_VERSION.equals(prepRow.algorithmVersion())
                 || prepRow.sampleCount() < behaviorConfig.prepMinSamples()) {
-            return wake;
+            return withCommutePriors(wake);
         }
-        return new DecisionEngine.BehavioralPriors(
+        return withCommutePriors(new DecisionEngine.BehavioralPriors(
                 wake.wakeLatencyP50Min(), wake.wakeLatencyP90Min(), wake.sampleCount(),
                 prepRow.estimate(), prepRow.estimate() + 1.2816 * Math.sqrt(prepRow.variance()),
-                prepRow.sampleCount());
+                prepRow.sampleCount()));
+    }
+
+    /** 通勤比率先验末段注入（镜像 PREP 门槛）：版本匹配且样本数达门槛才注入，否则保持未校准 1.0/1.0。 */
+    private DecisionEngine.BehavioralPriors withCommutePriors(DecisionEngine.BehavioralPriors base) {
+        Store.BehaviorRow commuteRow = store.findBehaviorLearning("COMMUTE_DURATION");
+        if (commuteRow == null || !CommuteDurationEstimator.ALGORITHM_VERSION.equals(commuteRow.algorithmVersion())
+                || commuteRow.sampleCount() < behaviorConfig.commuteMinSamples()) {
+            return base;
+        }
+        // 尾部先验保持 1.0（未校准）：通勤 P90 由引擎 TRAVEL_P90_FACTOR 承担，比率先验只校 P50
+        return new DecisionEngine.BehavioralPriors(
+                base.wakeLatencyP50Min(), base.wakeLatencyP90Min(), base.sampleCount(),
+                base.prepRatioP50(), base.prepRatioP90(), base.prepSampleCount(),
+                commuteRow.estimate(), 1.0, commuteRow.sampleCount());
     }
 
     private java.util.Optional<DecisionEngine.BehavioralPriors> toWakePriors(Store.BehaviorRow row) {
