@@ -254,9 +254,11 @@ public class DecisionEngine {
     /** travelP50Minutes 为真实通勤分钟（null 用 rule 手填），晨间简报无计划时的基准推算用。 */
     public Instant baselineWakeAt(AlarmRule rule, Instant targetArrivalAt, BehavioralPriors priors,
                                   Integer travelP50Minutes) {
-        double travelP50 = travelP50Minutes != null
+        // 通勤比率与 evaluate 内部基准同口径：未校准（commuteSampleCount=0）比率 1.0 恒等
+        double travelP50 = (travelP50Minutes != null
                 ? Math.max(0, travelP50Minutes)
-                : Math.max(0, rule.getCommuteMinutes());
+                : Math.max(0, rule.getCommuteMinutes()))
+                * (priors.commuteSampleCount() > 0 ? priors.commuteRatioP50() : 1.0);
         double requiredMean = priors.wakeLatencyP50Min()
                 + Math.max(0, rule.getPrepDurationMin()) * priors.prepRatioP50() + travelP50;
         return targetArrivalAt.minus((long) Math.ceil(requiredMean), ChronoUnit.MINUTES);

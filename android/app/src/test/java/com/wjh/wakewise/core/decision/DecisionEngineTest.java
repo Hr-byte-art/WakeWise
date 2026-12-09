@@ -325,4 +325,22 @@ public class DecisionEngineTest {
                 new DecisionEngine.BehavioralPriors(4, 8, 6, 1.0, 1.25, 5));
         assertThat(noCommute.modelVersion()).isEqualTo("QUANTILE_V1+CAL(n=6)+PREP(n=5)");
     }
+
+    @Test
+    public void baselineWakeAtUsesCalibratedCommuteRatio() {
+        AlarmRule rule = rule(40); // 设定通勤 40 分钟
+        // 比率 1.25：实际通勤被认为是 40 × 1.25 = 50 分钟，独立方法基准应早 40 × 0.25 = 10 分钟
+        DecisionEngine.BehavioralPriors slowCommute = new DecisionEngine.BehavioralPriors(
+                4, 8, 0, 1.0, 1.25, 0, 1.25, 1.0, 5);
+        Instant uncalibrated = engine.baselineWakeAt(rule, target,
+                new DecisionEngine.BehavioralPriors(4, 8, 0, 1.0, 1.25, 0, 1.25, 1.0, 0));
+        Instant calibrated = engine.baselineWakeAt(rule, target, slowCommute);
+        assertThat(ChronoUnit.MINUTES.between(calibrated, uncalibrated)).isEqualTo(10);
+
+        // 独立方法 baselineWakeAt 与 evaluate 内部基准同口径：两边对同一先验逐字节一致
+        WeatherRisk clear = new WeatherRisk(true, WeatherRisk.LEVEL_NONE, 0.02, 0, 26, 0, null, 0.95);
+        Instant fromEvaluate = engine.evaluate(alarm(Alarm.TravelMode.TRANSIT), rule, user(), clear, target, null,
+                slowCommute).baselineWakeAt();
+        assertThat(calibrated).isEqualTo(fromEvaluate);
+    }
 }
