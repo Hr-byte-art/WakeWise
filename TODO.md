@@ -66,6 +66,12 @@
   - [ ] **响铃时未连 WiFi 的降级路径**：纯手动打卡照常（红线复验）
   - [x] **CurrentSsidProbe 在 API≥31 无定位权限时能否拿到真实 SSID**（2026-12-09 实测答案：**不能**——一加 Android 16 上 `getTransportInfo().getSSID()` 返回 `<unknown ssid>` 被系统遮蔽；有 FINE 权限时回落 `WifiManager.getConnectionInfo()` 老读法才拿得到。已修探针加该回落（`3203dd1`）。**结论：家门口/到达判定的 SSID 匹配依赖 FINE 权限**，与"不申请 FINE"的原设计冲突——见下方待办）
 
+**学习粒度修正（2026-12-09，`cec4b2e` + `633fa9a`）**：用户指出「一个 App 一套学习、只有一个闹钟能用」的问题。修正为——
+- **目的地 WiFi 从全局移到闹钟**（`AlarmEntity.destWifiSsid`，Room v11）：不同闹钟不同目的地，编辑页各自配置 + 附近 WiFi 点选；「我的」页只留出发地 WiFi，文案改「出发地 WiFi（家，可选）」
+- **COMMUTE_DURATION 按闹钟分段**（`segmentKey=ALARM:<id>`）：通勤是路线的属性，家→公司 vs 家→机场须各学各的；`priorsFor(alarmId)` 只注入该闹钟的比率
+- **WAKE_LATENCY / PREP_DURATION 仍全局**：这是人的属性（按掉闹钟多久起身、准备多久），按闹钟分只会让样本更稀疏、收敛更慢
+256 测试全绿（含分段 2 例）。
+
 **新增：附近 WiFi 列表点选（2026-12-09 完成，`3203dd1`）**：家/公司 SSID 输入框尾部加搜索图标 → 按需申请 FINE → 扫描列表（去重/过滤占位/按信号排序）点选 + 「用当前连接的 WiFi」快捷项；手填保留。`WifiScanFilter` 纯函数 6 例单测，254 测试全绿。设计见 `docs/superpowers/specs/2026-12-09-nearby-wifi-picker-design.md`。真机验证：扫描 12 条→5 个 SSID、点选落库、快捷项正确。**注**：拉「已保存网络」列表被 Android 10+ 封死（普通应用 getConfiguredNetworks 恒返回空），扫描是唯一公开可行路径。
 
 **真机走查新发现（2026-12-09，待修）**：
