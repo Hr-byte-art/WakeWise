@@ -37,6 +37,11 @@ public interface DecisionHistoryDao {
     @Query("UPDATE decision_history SET status = :status, updatedAt = :nowMillis WHERE planId = :planId")
     int updateStatus(String planId, String status, long nowMillis);
 
+    /** 终结计划（撤防清理用）：近期已 EXECUTED/SUPERSEDED/REVERTED 的计划。 */
+    @Query("SELECT * FROM decision_history WHERE status IN ('EXECUTED','SUPERSEDED','REVERTED') "
+            + "AND updatedAt >= :sinceMillis ORDER BY updatedAt DESC LIMIT 200")
+    List<DecisionHistoryEntity> findRecentlyEnded(long sinceMillis);
+
     /** 统计：某时刻起创建的计划。 */
     @Query("SELECT * FROM decision_history WHERE createdAt >= :sinceMillis ORDER BY createdAt DESC")
     List<DecisionHistoryEntity> since(long sinceMillis);

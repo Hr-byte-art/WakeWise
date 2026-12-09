@@ -61,6 +61,12 @@ public class RoomStore implements OfflineDecisionOrchestrator.Store {
     }
 
     @Override
+    public List<OfflineDecisionOrchestrator.PlanRow> findRecentlyEndedPlans(long sinceMillis) {
+        return db.decisionHistoryDao().findRecentlyEnded(sinceMillis)
+                .stream().map(this::toRow).toList();
+    }
+
+    @Override
     public List<OfflineDecisionOrchestrator.PlanRow> findActivePlansByAlarmId(String alarmId) {
         return db.decisionHistoryDao().findActiveByAlarmId(alarmId)
                 .stream().map(this::toRow).toList();

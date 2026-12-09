@@ -477,6 +477,19 @@ public class OfflineDecisionOrchestratorTest {
         }
 
         @Override
+        public List<OfflineDecisionOrchestrator.PlanRow> findRecentlyEndedPlans(long sinceMillis) {
+            List<OfflineDecisionOrchestrator.PlanRow> result = new ArrayList<>();
+            for (OfflineDecisionOrchestrator.PlanRow p : plans.values()) {
+                String st = p.status();
+                if (("EXECUTED".equals(st) || "SUPERSEDED".equals(st) || "REVERTED".equals(st))
+                        && p.createdAt().toEpochMilli() >= sinceMillis) {
+                    result.add(0, p);
+                }
+            }
+            return result;
+        }
+
+        @Override
         public List<OfflineDecisionOrchestrator.PlanRow> findPlansByStatus(String status) {
             // createdAt 相同（固定时钟）时按插入序决胜：LinkedHashMap 遍历序即插入序，
             // 语义对齐后端 ORDER BY createdAt DESC + 后插入者胜
