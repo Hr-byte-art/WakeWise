@@ -391,6 +391,76 @@ public class OfflineDecisionOrchestratorTest {
         assertThat(store.plans.get(planId).status()).isEqualTo("PROPOSED");
     }
 
+    // ------------------------------------------------------------------ 设备事件：WiFi 判达（USER_ARRIVED）
+
+    @Test
+    public void userArrived_updatesWakeHistoryArrivedAt() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plusSeconds(600); // 事件时刻：计划已存在 10 分钟
+        // occurredAt 取 now+100s（消毒窗口 [createdAt-1min, now+2min] 之内，避开未来夹取，见 futureTimestampIsClampedAndInvalidFallsBackToNow）
+        Instant arrivedAt = NOW.plusSeconds(700);
+        orchestrator.recordDeviceEvent("evt-arr", planId, "USER_ARRIVED", arrivedAt.toString());
+
+        // 事件已知化：迁移状态（写 arrivedAt）+ 落流水
+        WakeHistory h = store.wakeHistoriesByPlan.get(planId);
+        assertThat(h).isNotNull();
+        assertThat(h.getArrivedAt()).isEqualTo(arrivedAt);
+        assertThat(store.events).containsKey("evt-arr");
+    }
+
+    @Test
+    public void userArrived_idempotent_on_replay() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plusSeconds(600); // 事件时刻：计划已存在 10 分钟
+        Instant arrivedAt = NOW.plusSeconds(700);
+        orchestrator.recordDeviceEvent("evt-arr", planId, "USER_ARRIVED", arrivedAt.toString());
+        orchestrator.recordDeviceEvent("evt-arr", planId, "USER_ARRIVED",
+                NOW.plusSeconds(719).toString()); // 同 eventId 重放
+
+        // eventId 去重：重放整条跳过（eventExists 路径），arrivedAt 保首次
+        assertThat(store.events.keySet()).containsExactly("evt-arr");
+        assertThat(store.wakeHistoriesByPlan.get(planId).getArrivedAt()).isEqualTo(arrivedAt);
+    }
+
+    @Test
+    public void userArrived_after_leftHome_records_both() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plusSeconds(600); // 事件时刻：计划已存在 10 分钟
+        Instant leftHomeAt = NOW.plusSeconds(480);
+        Instant arrivedAt = NOW.plusSeconds(700); // 消毒窗口内，且晚于出门
+        orchestrator.recordDeviceEvent("evt-1", planId, "USER_LEFT_HOME", leftHomeAt.toString());
+        orchestrator.recordDeviceEvent("evt-2", planId, "USER_ARRIVED", arrivedAt.toString());
+
+        // 出门 + 到达两字段各自落位（后续 Task 4 据此算通勤样本）
+        WakeHistory h = store.wakeHistoriesByPlan.get(planId);
+        assertThat(h.getLeftHomeAt()).isEqualTo(leftHomeAt);
+        assertThat(h.getArrivedAt()).isEqualTo(arrivedAt);
+    }
+
+    @Test
+    public void unknownEventType_still_logged() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plusSeconds(600);
+        orchestrator.recordDeviceEvent("evt-ghost", planId, "WIFI_GHOST", NOW.toString());
+
+        // 未知事件（default 分支回归）：只落流水，不建 wake_history、不动计划状态
+        assertThat(store.events).containsKey("evt-ghost");
+        assertThat(store.wakeHistoriesByPlan.get(planId)).isNull();
+        assertThat(store.plans.get(planId).status()).isEqualTo("PROPOSED");
+    }
+
     // ------------------------------------------------------------------ priorsFor 回退语义
 
     @Test
@@ -578,6 +648,15 @@ public class OfflineDecisionOrchestratorTest {
         public List<WakeHistory> recentPrepSamples(int limit) {
             return wakeHistoriesByPlan.values().stream()
                     .filter(h -> h.getDismissedAt() != null && h.getLeftHomeAt() != null)
+                    .sorted(Comparator.comparing(WakeHistory::getScheduledAt).reversed())
+                    .limit(limit)
+                    .toList();
+        }
+
+        @Override
+        public List<WakeHistory> recentCommuteSamples(int limit) {
+            return wakeHistoriesByPlan.values().stream()
+                    .filter(h -> h.getLeftHomeAt() != null && h.getArrivedAt() != null)
                     .sorted(Comparator.comparing(WakeHistory::getScheduledAt).reversed())
                     .limit(limit)
                     .toList();

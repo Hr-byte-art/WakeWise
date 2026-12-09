@@ -335,7 +335,7 @@ public class OfflineDecisionOrchestrator {
                         occurredAtText, history.createdAt(), now, eventMaxFutureSkew, eventPastMargin);
         Instant occurredAt = sanitized.sanitized();
         switch (type) {
-            case "ALARM_FIRED", "ALARM_SNOOZED", "ALARM_ACKED", "USER_LEFT_HOME" ->
+            case "ALARM_FIRED", "ALARM_SNOOZED", "ALARM_ACKED", "USER_LEFT_HOME", "USER_ARRIVED" ->
                     wakeHistory.applyDeviceEvent(type, occurredAt, history.targetAt());
             case "ALARM_DISMISSED" -> {
                 wakeHistory.applyDeviceEvent(type, occurredAt, history.targetAt());
@@ -363,13 +363,20 @@ public class OfflineDecisionOrchestrator {
 
     // ------------------------------------------------------------------ 行为学习（对应 BehaviorLearningService）
 
-    /** 事件驱动的重算入口：DISMISSED 重算起床延迟，USER_LEFT_HOME 重算准备时长。 */
+    /** 事件驱动的重算入口：DISMISSED 重算起床延迟，USER_LEFT_HOME 重算准备时长，USER_ARRIVED 重算通勤时长。 */
     void recalibrate(String eventType) {
         switch (eventType) {
             case "ALARM_DISMISSED" -> recalibrateWakeLatency();
             case "USER_LEFT_HOME" -> recalibratePrepDuration();
+            case "USER_ARRIVED" -> recalibrateCommuteDuration();
             default -> { }
         }
+    }
+
+    /** 重算通勤时长比率并 upsert（Task 4：CommuteDurationEstimator + COMMUTE_DURATION 先验注入）。 */
+    public void recalibrateCommuteDuration() {
+        // TODO(Task 4): 查 recentCommuteSamples → leftHomeAt→arrivedAt 折算样本 → COMMUTE_SHRINK_V1 估计 → upsert。
+        // 本任务只保证事件接线静默：空实现绝不抛异常（"AI 可以失败，闹钟不能"）。
     }
 
     /** 重算起床延迟并 upsert（样本不足时同样写入先验值，sampleCount 如实）。 */
@@ -519,6 +526,8 @@ public class OfflineDecisionOrchestrator {
         List<com.wjh.wakewise.core.history.WakeHistory> recentLatencySamples(int limit);
 
         List<com.wjh.wakewise.core.history.WakeHistory> recentPrepSamples(int limit);
+
+        List<com.wjh.wakewise.core.history.WakeHistory> recentCommuteSamples(int limit);
 
         boolean eventExists(String eventId);
 

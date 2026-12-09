@@ -151,6 +151,12 @@ public class RoomStore implements OfflineDecisionOrchestrator.Store {
                 .stream().map(CoreMappers::toCore).toList();
     }
 
+    @Override
+    public List<WakeHistory> recentCommuteSamples(int limit) {
+        return db.wakeHistoryDao().recentCommuteSamples(limit)
+                .stream().map(CoreMappers::toCore).toList();
+    }
+
     // ------------------------------------------------------------------ 事件流水
 
     @Override
