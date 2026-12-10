@@ -12,9 +12,11 @@ import com.wjh.wakewise.domain.decision.DecisionHistory;
 import com.wjh.wakewise.domain.decision.DecisionService;
 import com.wjh.wakewise.domain.user.CredentialService;
 import com.wjh.wakewise.domain.user.UserAccount;
+import com.wjh.wakewise.domain.travel.AmapResponseParser;
 import com.wjh.wakewise.domain.travel.TravelEtaService;
 import com.wjh.wakewise.domain.travel.TravelTime;
 import com.wjh.wakewise.domain.user.UserService;
+import com.wjh.wakewise.domain.weather.LiveWeatherService;
 import com.wjh.wakewise.domain.weather.WeatherRisk;
 import com.wjh.wakewise.domain.weather.WeatherService;
 import org.springframework.stereotype.Service;
@@ -35,6 +37,7 @@ public class MorningContextService {
     private final AlarmRuleRepository ruleRepository;
     private final UserService userService;
     private final WeatherService weatherService;
+    private final LiveWeatherService liveWeatherService;
     private final DecisionEngine engine;
     private final DecisionService decisionService;
     private final BehaviorLearningService behaviorLearningService;
@@ -45,6 +48,7 @@ public class MorningContextService {
                                  AlarmRuleRepository ruleRepository,
                                  UserService userService,
                                  WeatherService weatherService,
+                                 LiveWeatherService liveWeatherService,
                                  DecisionEngine engine,
                                  DecisionService decisionService,
                                  BehaviorLearningService behaviorLearningService,
@@ -54,6 +58,7 @@ public class MorningContextService {
         this.ruleRepository = ruleRepository;
         this.userService = userService;
         this.weatherService = weatherService;
+        this.liveWeatherService = liveWeatherService;
         this.engine = engine;
         this.decisionService = decisionService;
         this.behaviorLearningService = behaviorLearningService;
@@ -81,9 +86,24 @@ public class MorningContextService {
                                   Integer prepSampleCount, Double prepRatioP50) {
     }
 
+    /** 高德实况天气（纯展示增强）：null 表示不可用；summary 不含 reportTime（缓存命中路径该字段为 null）。 */
+    public record LiveWeatherView(String summary, String reportTime) {
+    }
+
     public record MorningContextView(String date, WakePlanView wakePlan, WeatherView weather,
-                                     TrafficView traffic, EventView firstEvent, String updatedAt,
-                                     CalibrationView calibration) {
+                                     LiveWeatherView liveWeather, TrafficView traffic, EventView firstEvent,
+                                     String updatedAt, CalibrationView calibration) {
+    }
+
+    /**
+     * 实况摘要组装（静态纯函数，便于单测）：形如 "现在 5°C · 小雨 · 湿度 87%"。
+     * 实况不可用（null）返回 null，由调用方兜底，绝不抛出。
+     */
+    public static String formatLive(AmapResponseParser.LiveWeather live) {
+        if (live == null) {
+            return null;
+        }
+        return "现在 " + live.temperatureC() + "°C · " + live.weather() + " · 湿度 " + live.humidity() + "%";
     }
 
     @Transactional(readOnly = true)
@@ -168,6 +188,11 @@ public class MorningContextService {
         }
 
         WeatherRisk weather = weatherService.getMorningRisk(user, target, zone);
+        // 实况天气（纯展示增强）：复用循环前解析的 amapAccess；getLive 内部任何失败都返回 empty，
+        // 此处 empty → liveWeather 为 null，绝不抛出、不影响简报其余字段与决策链路
+        LiveWeatherView liveWeatherView = liveWeatherService.getLive(user, amapAccess)
+                .map(live -> new LiveWeatherView(formatLive(live), live.reportTime()))
+                .orElse(null);
         String levelSummary = switch (weather.level()) {
             case WeatherRisk.LEVEL_HEAVY -> "大雨";
             case WeatherRisk.LEVEL_MODERATE -> "中雨";
@@ -189,6 +214,7 @@ public class MorningContextService {
                         bestArrive == null ? null : bestArrive.toString(),
                         bestPlanId, bestDelta, bestExplanation, bestRequiresConfirmation),
                 new WeatherView(summary, weather.level(), weather.alertLevel(), suggestions),
+                liveWeatherView,
                 new TrafficView(travelMode, etaP50, etaP90, etaSource,
                         etaP50 == 0 ? null : (weather.heavy() || weather.moderate() ? "SLOWER_THAN_USUAL" : "NORMAL")),
                 eventTitle == null ? null : new EventView(eventTitle,
