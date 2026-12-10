@@ -108,6 +108,42 @@ public class AmapPoiSearchTest {
     }
 
     @Test
+    public void arrayTypedEmptyFieldsDoNotKillWholeSearch() {
+        // 真实响应（2026-12-10 用真 key 复现）：高德 inputtips 对「关键词本身也是地名/类别词」
+        // 的条目会返回 JSON 数组而不是字符串——"location":[] "address":[] "district":[]。
+        // 旧实现直接 getAsString()，Gson 抛 IllegalStateException，被 catch(Exception) 吞成
+        // Optional.empty()，用户看到的就是"搜索失败，请检查网络后重试"。
+        server.enqueue(new MockResponse().setBody("""
+                {"status":"1","count":"3","tips":[
+                  {"id":[],"name":"银泰","district":[],"adcode":[],"location":[],"address":[],"typecode":[],"city":[]},
+                  {"id":"B023B09Y9H","name":"银泰百货(杭州庆春店)","district":"浙江省杭州市上城区",
+                   "adcode":"330102","location":"120.205055,30.260052","address":"景昙路18-26号",
+                   "typecode":"060101","city":[]},
+                  {"id":"B0M2J7HZMQ","name":"庆春银泰太平门直街店","district":"浙江省杭州市上城区",
+                   "adcode":"330102","location":"120.2,30.26","address":[],"typecode":"060101","city":[]}]}
+                """));
+        Optional<List<AmapPoiSearch.Poi>> result = search.search("银泰", "杭州", "k");
+
+        assertThat(result).isPresent();
+        assertThat(result.get()).hasSize(2);
+        // 数组型空字段按"无值"处理：address 回落 district
+        assertThat(result.get().get(1).address()).contains("杭州市");
+    }
+
+    @Test
+    public void emptyObjectNameDoesNotCrash() {
+        // 空对象 {"name":{}} 是最坏情况：连名称都是数组/对象。整批仍须返回，不能变"搜索失败"
+        server.enqueue(new MockResponse().setBody("""
+                {"status":"1","tips":[
+                  {"name":{},"location":[],"district":[]},
+                  {"name":"西湖","location":"120.1,30.2","district":"浙江省杭州市西湖区"}]}
+                """));
+        Optional<List<AmapPoiSearch.Poi>> result = search.search("西湖", "杭州", "k");
+        assertThat(result).isPresent();
+        assertThat(result.get()).hasSize(1);
+    }
+
+    @Test
     public void relevanceFilterDropsUnrelatedNames() {
         // 真实场景：搜"数橙科技"，高德返回大量字形相近的无关地点
         assertThat(AmapPoiSearch.matchesKeyword("数橙科技", "数橙科技")).isTrue();

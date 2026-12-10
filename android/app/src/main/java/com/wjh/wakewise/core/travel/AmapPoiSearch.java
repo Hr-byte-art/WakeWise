@@ -199,8 +199,18 @@ public class AmapPoiSearch {
         }
     }
 
+    /**
+     * 防御取值：缺失/null/非字符串节点一律当"无值"返回 ""。
+     *
+     * 高德 inputtips 的空值有两种形状：字符串 "" 和**空数组 []**——后者出现在
+     * 「关键词本身被当成一条地名候选」时（搜"银泰""小区""医院"，首条 tips 的
+     * id/district/adcode/location/address/typecode 全是 []）。旧实现直接 getAsString()，
+     * Gson 对数组抛 IllegalStateException("Array must have size 1, but has size 0")，
+     * 被外层 catch(Exception) 吞掉，整次搜索退化为 Optional.empty()——用户看到的就是
+     * "搜索失败，请检查网络后重试"（明明网络正常）。见 AmapPoiSearchTest 真实响应夹具。
+     */
     private static String text(JsonObject obj, String member) {
         JsonElement node = obj == null ? null : obj.get(member);
-        return node == null || node.isJsonNull() ? "" : node.getAsString();
+        return node == null || !node.isJsonPrimitive() ? "" : node.getAsString();
     }
 }
