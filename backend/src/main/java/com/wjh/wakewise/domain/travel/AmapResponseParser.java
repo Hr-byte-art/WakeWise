@@ -59,6 +59,59 @@ public final class AmapResponseParser {
         return positiveInt(root.path("data").path("paths").path(0).path("duration"));
     }
 
+    /** 地理编码：取首个 geocodes[].adcode（行政区划代码，天气接口按此查询）。 */
+    public static Optional<String> extractAdcode(JsonNode root) {
+        if (root == null || !"1".equals(root.path("status").asText())) {
+            return Optional.empty();
+        }
+        JsonNode adcode = root.path("geocodes").path(0).path("adcode");
+        return adcode.isMissingNode() || adcode.asText().isBlank()
+                ? Optional.empty() : Optional.of(adcode.asText());
+    }
+
+    /**
+     * v3 实况天气：lives[0] → LiveWeather。
+     *
+     * 五个核心字段（weather/temperature/humidity/winddirection/windpower）
+     * 任一缺失或空白即视为无效响应返回 empty；reporttime 缺失容忍为 null。
+     */
+    public static Optional<LiveWeather> parseLiveWeather(JsonNode root) {
+        if (root == null || !"1".equals(root.path("status").asText())) {
+            return Optional.empty();
+        }
+        JsonNode live = root.path("lives").path(0);
+        if (live.isMissingNode()) {
+            return Optional.empty();
+        }
+        Optional<String> weather = textField(live, "weather");
+        Optional<String> temperature = textField(live, "temperature");
+        Optional<String> humidity = textField(live, "humidity");
+        Optional<String> windDirection = textField(live, "winddirection");
+        Optional<String> windPower = textField(live, "windpower");
+        if (weather.isEmpty() || temperature.isEmpty() || humidity.isEmpty()
+                || windDirection.isEmpty() || windPower.isEmpty()) {
+            return Optional.empty();
+        }
+        String reportTime = textField(live, "reporttime").orElse(null);
+        return Optional.of(new LiveWeather(temperature.get(), weather.get(), humidity.get(),
+                windDirection.get(), windPower.get(), reportTime));
+    }
+
+    /** 实况天气快照：高德原样字符串（展示层直接用，不做数值转换）。 */
+    public record LiveWeather(String temperatureC, String weather, String humidity,
+                              String windDirection, String windPower, String reportTime) {
+    }
+
+    private static Optional<String> textField(JsonNode parent, String name) {
+        JsonNode node = parent.path(name);
+        if (node.isMissingNode() || node.isNull()) {
+            return Optional.empty();
+        }
+        // 高德真实响应里 temperature/humidity 等是字符串（"5"），但也兼容数字型 fixture
+        String value = node.asText();
+        return value == null || value.isBlank() ? Optional.empty() : Optional.of(value);
+    }
+
     private static Optional<Integer> positiveInt(JsonNode node) {
         if (node.isMissingNode()) {
             return Optional.empty();
