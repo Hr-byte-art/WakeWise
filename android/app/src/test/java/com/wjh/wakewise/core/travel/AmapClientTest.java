@@ -32,7 +32,8 @@ public class AmapClientTest {
         server.start();
         baseUrl = server.url("/").toString();
         client = new AmapClient(baseUrl + "geo", baseUrl + "regeo",
-                baseUrl + "direction/", baseUrl + "bicycling", new OkHttpClient());
+                baseUrl + "direction/", baseUrl + "bicycling", baseUrl + "weather",
+                new OkHttpClient());
     }
 
     @After
@@ -128,5 +129,49 @@ public class AmapClientTest {
         assertThat(client.geocode("地址", "test-key")).isEmpty();
         assertThat(client.routeDurationSeconds("116.4,39.9", "116.5,39.9",
                 TravelMode.DRIVE, "北京", "test-key")).isEmpty();
+    }
+
+    // ------------------------------------------------------------------ 实况天气（Task 4，镜像 geocode 的 URL/参数形状）
+
+    @Test
+    public void adcodeSendsKeyAndAddressToGeocode() throws Exception {
+        server.enqueue(new MockResponse().setBody(
+                "{\"status\":\"1\",\"geocodes\":[{\"location\":\"120.16,30.28\",\"adcode\":\"330106\"}]}"));
+        Optional<String> adcode = client.adcode("浙江省杭州市西湖区", "test-key");
+
+        assertThat(adcode).contains("330106");
+        RecordedRequest recorded = server.takeRequest();
+        assertThat(recorded.getPath()).startsWith("/geo");
+        assertThat(recorded.getPath()).contains("key=test-key").contains("address=");
+    }
+
+    @Test
+    public void liveWeatherSendsAdcodeWithExtensionsBase() throws Exception {
+        server.enqueue(new MockResponse().setBody(
+                "{\"status\":\"1\",\"lives\":[{\"weather\":\"小雨\",\"temperature\":\"5\","
+                        + "\"winddirection\":\"东北\",\"windpower\":\"≤3\",\"humidity\":\"87\","
+                        + "\"reporttime\":\"2026-12-10 06:32:18\"}]}"));
+        Optional<AmapResponseParser.LiveWeather> live = client.liveWeather("330106", "test-key");
+
+        assertThat(live).isPresent();
+        assertThat(live.get().weather).isEqualTo("小雨");
+        RecordedRequest recorded = server.takeRequest();
+        assertThat(recorded.getPath()).startsWith("/weather");
+        assertThat(recorded.getPath()).contains("key=test-key")
+                .contains("city=330106").contains("extensions=base");
+    }
+
+    @Test
+    public void liveWeatherBlankKeyOrAdcodeShortCircuits() {
+        assertThat(client.liveWeather("330106", " ")).isEmpty();
+        assertThat(client.liveWeather(" ", "test-key")).isEmpty();
+        assertThat(client.adcode("地址", null)).isEmpty();
+        assertThat(server.getRequestCount()).isZero();
+    }
+
+    @Test
+    public void liveWeatherServerFailureDegradesToEmpty() {
+        server.enqueue(new MockResponse().setResponseCode(500));
+        assertThat(client.liveWeather("330106", "test-key")).isEmpty();
     }
 }

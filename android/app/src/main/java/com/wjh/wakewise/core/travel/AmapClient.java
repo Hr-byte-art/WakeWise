@@ -17,7 +17,7 @@ import okhttp3.Response;
 import okhttp3.ResponseBody;
 
 /**
- * 高德 Web 服务客户端（自 backend/domain/travel 移植，地理编码 + 路径规划），
+ * 高德 Web 服务客户端（自 backend/domain/travel 移植，地理编码 + 路径规划 + 实况天气），
  * 镜像 OpenMeteoClient：紧超时、全异常 Optional.empty() 降级。key 按调用传入
  * （用户级 BYOK，存本地 Keystore）；key 空白表示凭据未启用，直接返回 empty，
  * 估算链路回落用户手填通勤分钟。
@@ -33,16 +33,18 @@ public class AmapClient {
     static final String DEFAULT_REGEOCODE_URL = "https://restapi.amap.com/v3/geocode/regeo";
     static final String DEFAULT_DIRECTION_V3_URL = "https://restapi.amap.com/v3/direction/";
     static final String DEFAULT_BICYCLING_V4_URL = "https://restapi.amap.com/v4/direction/bicycling";
+    static final String DEFAULT_WEATHER_INFO_URL = "https://restapi.amap.com/v3/weather/weatherInfo";
 
     private final String geocodeUrl;
     private final String reGeocodeUrl;
     private final String directionV3Url;
     private final String bicyclingV4Url;
+    private final String weatherInfoUrl;
     private final OkHttpClient httpClient;
 
     public AmapClient() {
         this(DEFAULT_GEOCODE_URL, DEFAULT_REGEOCODE_URL,
-                DEFAULT_DIRECTION_V3_URL, DEFAULT_BICYCLING_V4_URL,
+                DEFAULT_DIRECTION_V3_URL, DEFAULT_BICYCLING_V4_URL, DEFAULT_WEATHER_INFO_URL,
                 new OkHttpClient.Builder()
                         .connectTimeout(3, TimeUnit.SECONDS)
                         .readTimeout(5, TimeUnit.SECONDS)
@@ -51,11 +53,12 @@ public class AmapClient {
 
     /** 测试注入用：MockWebServer 地址替换默认端点。 */
     AmapClient(String geocodeUrl, String reGeocodeUrl, String directionV3Url, String bicyclingV4Url,
-               OkHttpClient httpClient) {
+               String weatherInfoUrl, OkHttpClient httpClient) {
         this.geocodeUrl = geocodeUrl;
         this.reGeocodeUrl = reGeocodeUrl;
         this.directionV3Url = directionV3Url;
         this.bicyclingV4Url = bicyclingV4Url;
+        this.weatherInfoUrl = weatherInfoUrl;
         this.httpClient = httpClient;
     }
 
@@ -88,6 +91,42 @@ public class AmapClient {
                     .build();
             JsonElement reGeoRoot = execute(url);
             return AmapResponseParser.extractRegeocode(reGeoRoot == null ? null : reGeoRoot.getAsJsonObject());
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+    }
+
+    /** 地址文本 → 行政区划代码 adcode（实况天气按此查询）；key 空白（凭据未启用）或失败返回 empty。 */
+    public Optional<String> adcode(String address, String key) {
+        if (key == null || key.isBlank() || address == null || address.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            HttpUrl url = HttpUrl.parse(geocodeUrl).newBuilder()
+                    .addQueryParameter("key", key)
+                    .addQueryParameter("address", address.trim())
+                    .build();
+            JsonElement geoRoot = execute(url);
+            return AmapResponseParser.extractAdcode(geoRoot == null ? null : geoRoot.getAsJsonObject());
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+    }
+
+    /** adcode → 实况天气（extensions=base，lives[0]）；key 空白（凭据未启用）或失败返回 empty。 */
+    public Optional<AmapResponseParser.LiveWeather> liveWeather(String adcode, String key) {
+        if (key == null || key.isBlank() || adcode == null || adcode.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            HttpUrl url = HttpUrl.parse(weatherInfoUrl).newBuilder()
+                    .addQueryParameter("key", key)
+                    .addQueryParameter("city", adcode.trim())
+                    .addQueryParameter("extensions", "base")
+                    .build();
+            JsonElement weatherRoot = execute(url);
+            return AmapResponseParser.parseLiveWeather(
+                    weatherRoot == null ? null : weatherRoot.getAsJsonObject());
         } catch (Exception e) {
             return Optional.empty();
         }

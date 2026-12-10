@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import org.junit.Test;
 
 import java.math.BigDecimal;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -119,5 +120,75 @@ public class AmapResponseParserTest {
                 "116.481488,39.990464", "116.588031,39.931101", "TRANSIT");
         assertThat(key).isEqualTo("o116.4815,39.9905|d116.5880,39.9311|mTRANSIT");
         assertThat(key.length()).isLessThanOrEqualTo(64);
+    }
+
+    // ------------------------------------------------------------------ 实况天气（Task 4，自 Task 1 后端用例回放）
+
+    @Test
+    public void adcodeExtractsFromGeocodeResponse() {
+        JsonObject root = json("""
+                {"status":"1","info":"OK","geocodes":[
+                  {"location":"120.16,30.28","adcode":"330106"}]}
+                """);
+        assertThat(AmapResponseParser.extractAdcode(root)).contains("330106");
+    }
+
+    @Test
+    public void adcodeEmptyOrFailedReturnsEmpty() {
+        // status=0（key 非法）/ 空数组 / 缺 adcode 字段全部 empty
+        assertThat(AmapResponseParser.extractAdcode(json("{\"status\":\"0\",\"geocodes\":[]}"))).isEmpty();
+        assertThat(AmapResponseParser.extractAdcode(json("{\"status\":\"1\",\"geocodes\":[]}"))).isEmpty();
+        assertThat(AmapResponseParser.extractAdcode(
+                json("{\"status\":\"1\",\"geocodes\":[{\"location\":\"120.1,30.2\"}]}"))).isEmpty();
+        assertThat(AmapResponseParser.extractAdcode(null)).isEmpty();
+    }
+
+    @Test
+    public void liveWeatherParsesLivesZero() {
+        JsonObject root = json("""
+                {"status":"1","count":"1","info":"OK","infocode":"10000","lives":[
+                  {"province":"浙江","city":"杭州","adcode":"330106",
+                   "weather":"小雨","temperature":"5",
+                   "winddirection":"东北","windpower":"≤3",
+                   "humidity":"87","reporttime":"2026-12-10 06:32:18"}]}
+                """);
+        Optional<AmapResponseParser.LiveWeather> live = AmapResponseParser.parseLiveWeather(root);
+        assertThat(live).isPresent();
+        assertThat(live.get().temperatureC).isEqualTo("5");
+        assertThat(live.get().weather).isEqualTo("小雨");
+        assertThat(live.get().humidity).isEqualTo("87");
+        assertThat(live.get().windDirection).isEqualTo("东北");
+        assertThat(live.get().windPower).isEqualTo("≤3");
+        assertThat(live.get().reportTime).isEqualTo("2026-12-10 06:32:18");
+    }
+
+    @Test
+    public void liveWeatherNumericFieldsStillParse() {
+        // 夹具数字型字段（temperature/humidity 为数字节点而非字符串）：
+        // Gson getAsString 天然转字符串，与真实响应的 "5"/"87" 行为一致
+        JsonObject root = json("""
+                {"status":"1","count":"1","info":"OK","infocode":"10000","lives":[
+                  {"province":"浙江","city":"杭州","adcode":"330106",
+                   "weather":"晴","temperature":18,
+                   "winddirection":"东南","windpower":"3",
+                   "humidity":62,"reporttime":"2026-12-10 06:32:18"}]}
+                """);
+        Optional<AmapResponseParser.LiveWeather> live = AmapResponseParser.parseLiveWeather(root);
+        assertThat(live).isPresent();
+        assertThat(live.get().temperatureC).isEqualTo("18");
+        assertThat(live.get().humidity).isEqualTo("62");
+        assertThat(live.get().weather).isEqualTo("晴");
+    }
+
+    @Test
+    public void liveWeatherFailedOrEmptyReturnsEmpty() {
+        // status=0（key 非法/类型错误）、lives 空数组、缺字段、null root 全部 empty
+        assertThat(AmapResponseParser.parseLiveWeather(
+                json("{\"status\":\"0\",\"info\":\"INVALID_USER_KEY\",\"lives\":[]}"))).isEmpty();
+        assertThat(AmapResponseParser.parseLiveWeather(
+                json("{\"status\":\"1\",\"lives\":[]}"))).isEmpty();
+        assertThat(AmapResponseParser.parseLiveWeather(
+                json("{\"status\":\"1\",\"lives\":[{\"weather\":\"小雨\"}]}"))).isEmpty();
+        assertThat(AmapResponseParser.parseLiveWeather(null)).isEmpty();
     }
 }

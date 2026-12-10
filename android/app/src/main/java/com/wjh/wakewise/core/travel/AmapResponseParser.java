@@ -66,7 +66,75 @@ public final class AmapResponseParser {
                 ? null : text(arrayElement(data, "paths", 0), "duration"));
     }
 
+    /** 地理编码：取首个 geocodes[].adcode（行政区划代码，天气接口按此查询）。 */
+    public static Optional<String> extractAdcode(JsonObject root) {
+        if (root == null || !"1".equals(text(root, "status"))) {
+            return Optional.empty();
+        }
+        String adcode = textAt(root, "geocodes", 0, "adcode");
+        return adcode.isBlank() ? Optional.empty() : Optional.of(adcode);
+    }
+
+    /**
+     * v3 实况天气：lives[0] → LiveWeather。
+     *
+     * 五个核心字段（weather/temperature/humidity/winddirection/windpower）
+     * 任一缺失或空白即视为无效响应返回 empty；reporttime 缺失容忍为 null。
+     */
+    public static Optional<LiveWeather> parseLiveWeather(JsonObject root) {
+        if (root == null || !"1".equals(text(root, "status"))) {
+            return Optional.empty();
+        }
+        JsonObject live = arrayElement(root, "lives", 0);
+        if (live == null) {
+            return Optional.empty();
+        }
+        Optional<String> weather = textField(live, "weather");
+        Optional<String> temperature = textField(live, "temperature");
+        Optional<String> humidity = textField(live, "humidity");
+        Optional<String> windDirection = textField(live, "winddirection");
+        Optional<String> windPower = textField(live, "windpower");
+        if (weather.isEmpty() || temperature.isEmpty() || humidity.isEmpty()
+                || windDirection.isEmpty() || windPower.isEmpty()) {
+            return Optional.empty();
+        }
+        String reportTime = textField(live, "reporttime").orElse(null);
+        LiveWeather snapshot = new LiveWeather();
+        snapshot.temperatureC = temperature.get();
+        snapshot.weather = weather.get();
+        snapshot.humidity = humidity.get();
+        snapshot.windDirection = windDirection.get();
+        snapshot.windPower = windPower.get();
+        snapshot.reportTime = reportTime;
+        return Optional.of(snapshot);
+    }
+
+    /** 实况天气快照：高德原样字符串（展示层直接用，不做数值转换）。 */
+    public static final class LiveWeather {
+        public String temperatureC;
+        public String weather;
+        public String humidity;
+        public String windDirection;
+        public String windPower;
+        /** 缓存命中路径无原值，容忍为 null。 */
+        public String reportTime;
+    }
+
     // ------------------------------------------------------------------ Gson 防御取值
+
+    /** 文本字段：缺失/JSON null/空白 → empty；getAsString 天然兼容字符串与数字节点。 */
+    private static Optional<String> textField(JsonObject parent, String name) {
+        if (parent == null) {
+            return Optional.empty();
+        }
+        JsonElement node = parent.get(name);
+        if (node == null || node.isJsonNull()) {
+            return Optional.empty();
+        }
+        // 高德真实响应里 temperature/humidity 等是字符串（"5"），但也兼容数字型 fixture
+        String value = node.getAsString();
+        return value == null || value.isBlank() ? Optional.empty() : Optional.of(value);
+    }
 
     private static String text(JsonObject obj, String member) {
         if (obj == null) {
