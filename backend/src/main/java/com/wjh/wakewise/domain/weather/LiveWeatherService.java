@@ -8,6 +8,8 @@ import com.wjh.wakewise.domain.user.UserAccount;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -21,8 +23,7 @@ import java.util.Optional;
  * adcode 优先复用缓存行内的列（含已过期行，取码与缓存失效解耦），
  * 该城无任何历史行才走 geocode 取码；换城自然 miss 重新取码，不串城。
  * 实况是纯展示增强：任何失败只 log.warn 返回 empty，绝不影响闹钟主链路
- * （"AI 可以失败，闹钟不能"）。快照写入 best-effort（只读事务里可能不落库，
- * 仅损失缓存、不影响本次结果）；拉取失败不删旧缓存行。
+ * （"AI 可以失败，闹钟不能"）；拉取失败不删旧缓存行。
  */
 @Service
 public class LiveWeatherService {
@@ -38,7 +39,13 @@ public class LiveWeatherService {
         this.amapClient = amapClient;
     }
 
-    /** 当前城市实况；key 空白 / 城市缺失 / 任何失败均返回 empty。 */
+    /**
+     * 当前城市实况；key 空白 / 城市缺失 / 任何失败均返回 empty。
+     * REQUIRES_NEW：调用方多为只读事务（晨间简报 forUser 是 readOnly），save 需独立读写事务
+     * 才能真正落库（readOnly 下 Hibernate flush=MANUAL 会静默丢 INSERT，缓存表沦为死表）。
+     * 注解必须落在 public getLive 上——跨 bean 调用代理才生效，私有 saveSnapshot 自调用绕过代理。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<AmapResponseParser.LiveWeather> getLive(UserAccount user,
                                                              CredentialService.AmapAccess access) {
         try {
@@ -90,7 +97,7 @@ public class LiveWeatherService {
                 snapshot.getWindDirection(), snapshot.getWindPower(), null));
     }
 
-    /** 快照写入 best-effort：在只读调用方事务里可能不落库，仅损失缓存、不影响本次结果。 */
+    /** 快照写入 best-effort：失败仅损失缓存、不影响本次结果（写入事务见 getLive 的 REQUIRES_NEW）。 */
     private void saveSnapshot(String city, String adcode, AmapResponseParser.LiveWeather live) {
         try {
             LiveWeatherSnapshot snapshot = new LiveWeatherSnapshot();

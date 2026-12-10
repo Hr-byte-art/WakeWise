@@ -91,7 +91,8 @@ public class HomeFragment extends Fragment {
 
     private void refresh(boolean fetchWeather) {
         binding.txtOffline.setVisibility(View.GONE);
-        // 第一段：秒显缓存（纯本地 Room 读取，不打网络）——消除每次进首页的 --:-- 闪烁
+        // 第一段：秒显缓存（本地 Room 读取为主——高德实况链路例外：缓存过期时打一次网络，
+        // 30min TTL，BYOK key 未配置时零网络）——消除每次进首页的 --:-- 闪烁
         Async.run(() -> {
             // 第零段：上次渲染结果直接上屏（MorningBriefStore 一条主键读 + Gson，
             // 无 Wiring 依赖——Wiring 冷初始化 700ms 是旧方案 --:-- 的元凶）

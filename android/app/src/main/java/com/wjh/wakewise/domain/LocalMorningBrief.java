@@ -39,14 +39,16 @@ public final class LocalMorningBrief {
     private LocalMorningBrief() {
     }
 
-    /** 聚合本地数据为晨间简报（后台线程调用；任何子链失败降级为缺省）。只读缓存，不打网络。 */
+    /** 聚合本地数据为晨间简报（后台线程调用；任何子链失败降级为缺省）。预报走只读缓存；高德实况链路缓存过期时打网络。 */
     public static MorningContextDto build(Context context) {
         return build(context, false);
     }
 
     /**
-     * @param pullWeather true 时主动拉一次天气（首页下拉/进入刷新用），并把结果写回快照缓存；
-     *                    false 只读 2h 快照缓存（响铃页/组件用，保证零网络）。
+     * @param pullWeather true 时主动拉一次天气预报（首页下拉/进入刷新用），并把结果写回快照缓存；
+     *                    false 只读 2h 预报快照缓存（响铃页/组件用）。
+     *                    注意实况链路（fetchLiveWeather）不受此开关控制、无条件执行：
+     *                    缓存过期时会打高德网络（30min TTL；BYOK key 未配置时零网络）。
      */
     public static MorningContextDto build(Context context, boolean pullWeather) {
         Wiring wiring = Wiring.get(context);
