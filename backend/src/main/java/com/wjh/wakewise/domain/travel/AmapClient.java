@@ -14,7 +14,7 @@ import java.net.URI;
 import java.util.Optional;
 
 /**
- * 高德 Web 服务客户端（地理编码 + 路径规划），镜像 OpenMeteoClient：
+ * 高德 Web 服务客户端（地理编码 + 路径规划 + 实况天气），镜像 OpenMeteoClient：
  * 紧超时、全异常 Optional.empty() 降级。key 按调用传入，来源由 CredentialService
  * 解析（用户级 BYOK ＞ 服务端默认 wakewise.amap.key）；key 空白表示凭据未启用，
  * 直接返回 empty，估算链路回落用户手填通勤分钟。
@@ -31,6 +31,7 @@ public class AmapClient {
     private static final String REGEOCODE_URL = "https://restapi.amap.com/v3/geocode/regeo";
     private static final String DIRECTION_V3_URL = "https://restapi.amap.com/v3/direction/";
     private static final String BICYCLING_V4_URL = "https://restapi.amap.com/v4/direction/bicycling";
+    private static final String WEATHER_INFO_URL = "https://restapi.amap.com/v3/weather/weatherInfo";
 
     private final RestClient restClient;
 
@@ -75,6 +76,45 @@ public class AmapClient {
             return AmapResponseParser.extractRegeocode(restClient.get().uri(uri).retrieve().body(JsonNode.class));
         } catch (Exception e) {
             log.warn("Amap regeocode failed for {}: {}", lngLat, e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /** 地址文本 → 行政区划代码 adcode（实况天气按此查询）；key 空白（凭据未启用）或失败返回 empty。 */
+    public Optional<String> adcode(String address, String key) {
+        if (key == null || key.isBlank() || address == null || address.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            URI uri = UriComponentsBuilder.fromHttpUrl(GEOCODE_URL)
+                    .queryParam("key", key)
+                    .queryParam("address", address.trim())
+                    .build()
+                    .encode()
+                    .toUri();
+            return AmapResponseParser.extractAdcode(restClient.get().uri(uri).retrieve().body(JsonNode.class));
+        } catch (Exception e) {
+            log.warn("Amap adcode failed for {}: {}", address, e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /** adcode → 实况天气（extensions=base，lives[0]）；key 空白（凭据未启用）或失败返回 empty。 */
+    public Optional<AmapResponseParser.LiveWeather> liveWeather(String adcode, String key) {
+        if (key == null || key.isBlank() || adcode == null || adcode.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            URI uri = UriComponentsBuilder.fromHttpUrl(WEATHER_INFO_URL)
+                    .queryParam("key", key)
+                    .queryParam("city", adcode.trim())
+                    .queryParam("extensions", "base")
+                    .build()
+                    .encode()
+                    .toUri();
+            return AmapResponseParser.parseLiveWeather(restClient.get().uri(uri).retrieve().body(JsonNode.class));
+        } catch (Exception e) {
+            log.warn("Amap liveWeather failed for {}: {}", adcode, e.getMessage());
             return Optional.empty();
         }
     }

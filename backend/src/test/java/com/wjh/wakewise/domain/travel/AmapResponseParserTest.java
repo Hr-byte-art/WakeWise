@@ -132,6 +132,24 @@ class AmapResponseParserTest {
     }
 
     @Test
+    void liveWeatherNumericFieldsStillParse() {
+        // 夹具数字型字段（temperature/humidity 为数字节点而非字符串）：
+        // asText() 天然转字符串，与真实响应的 "5"/"87" 行为一致
+        var root = json("""
+                {"status":"1","count":"1","info":"OK","infocode":"10000","lives":[
+                  {"province":"浙江","city":"杭州","adcode":"330106",
+                   "weather":"晴","temperature":18,
+                   "winddirection":"东南","windpower":"3",
+                   "humidity":62,"reporttime":"2026-12-10 06:32:18"}]}
+                """);
+        var live = AmapResponseParser.parseLiveWeather(root);
+        assertThat(live).isPresent();
+        assertThat(live.get().temperatureC()).isEqualTo("18");
+        assertThat(live.get().humidity()).isEqualTo("62");
+        assertThat(live.get().weather()).isEqualTo("晴");
+    }
+
+    @Test
     void liveWeatherFailedOrEmptyReturnsEmpty() {
         // status=0（key 非法/类型错误）、lives 空数组、缺字段、null root 全部 empty
         assertThat(AmapResponseParser.parseLiveWeather(
