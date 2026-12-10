@@ -168,7 +168,14 @@ public class AlarmRingActivity extends AppCompatActivity {
             }
             text.append(why.isEmpty() ? reason : reason + " · " + why);
         }
-        if (brief.weather != null && brief.weather.summary != null) {
+        // 天气行：高德实况（"现在 X°C · …"）非空优先，缺失回落预报摘要（实况是纯展示增强）
+        String liveSummary = brief.liveWeather == null ? null : brief.liveWeather.summary;
+        if (liveSummary != null) {
+            if (text.length() > 0) {
+                text.append('\n');
+            }
+            text.append(liveSummary);
+        } else if (brief.weather != null && brief.weather.summary != null) {
             if (text.length() > 0) {
                 text.append('\n');
             }

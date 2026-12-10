@@ -14,6 +14,7 @@ import com.wjh.wakewise.data.local.CoreMappers;
 import com.wjh.wakewise.data.LocalAlarmStore;
 import com.wjh.wakewise.data.LocalDtos.CalibrationDto;
 import com.wjh.wakewise.data.LocalDtos.EventDto;
+import com.wjh.wakewise.data.LocalDtos;
 import com.wjh.wakewise.data.LocalDtos.MorningContextDto;
 import com.wjh.wakewise.data.LocalDtos.TrafficDto;
 import com.wjh.wakewise.data.LocalDtos.WakePlanDto;
@@ -69,7 +70,10 @@ public final class LocalMorningBrief {
                 ? day.previousApparentC()
                 : reusedPreviousApparent(risk, MorningBriefStore.read(context));
         dto.previousApparentC = previous;
-        // 1.5 穿搭建议（天气可用时；纯函数，无额外网络；昨日均值可能为 null，跳过昨对比）
+        // 1.5 高德实况天气（纯展示增强）：同步查询（build 已在后台线程），
+        //     失败（key 未配/网络/解析）一律 null，UI 回落现状，绝不影响闹钟主链路
+        dto.liveWeather = fetchLiveWeather(wiring, user, db);
+        // 1.6 穿搭建议（天气可用时；纯函数，无额外网络；昨日均值可能为 null，跳过昨对比）
         if (risk != null && risk.available()) {
             // 衣橱单品（手动录入）：读失败当空衣橱，不影响建议主链路
             java.util.List<com.wjh.wakewise.core.weather.OutfitAdvisor.OwnedItem> owned = loadOwned(db);
@@ -308,6 +312,23 @@ public final class LocalMorningBrief {
         return Double.compare(current.apparentTemperatureC(),
                 last.weatherRisk.apparentTemperatureC()) == 0
                 ? last.previousApparentC : null;
+    }
+
+    /**
+     * 高德实况（30min TTL 缓存，CachedLiveWeatherSource 内部含 geocode/实况网络调用）。
+     * 增强链路：任何失败返回 null，绝不外溢异常。key 未配置时 get 内部直接 empty、零网络。
+     */
+    private static LocalDtos.LiveWeatherDto fetchLiveWeather(Wiring wiring, UserProfile user,
+                                                             LocalAlarmStore db) {
+        try {
+            return LocalDtos.LiveWeatherDto.of(
+                    new CachedLiveWeatherSource(db.liveWeatherSnapshotDao())
+                            .get(user, wiring.byok.amapKey())
+                            .orElse(null));
+        } catch (Exception ignored) {
+            // 实况是增强链路
+            return null;
+        }
     }
 
     private static CachedWeatherSource.DayRisk fillWeather(Wiring wiring, UserProfile user, ZoneId zone,

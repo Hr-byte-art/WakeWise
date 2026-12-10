@@ -17,6 +17,8 @@ public final class LocalDtos {
         public String date;
         public WakePlanDto wakePlan;
         public WeatherDto weather;
+        /** 高德实况天气（纯展示增强）：null 表示不可用，UI 回落预报摘要。 */
+        public LiveWeatherDto liveWeather;
         public TrafficDto traffic;
         public EventDto firstEvent;
         public String updatedAt;
@@ -64,6 +66,26 @@ public final class LocalDtos {
         public String level;
         public String alert;
         public List<String> suggestions;
+    }
+
+    /** 高德实况摘要（纯展示增强；自 backend LiveWeatherView 移植）。 */
+    public static class LiveWeatherDto {
+        /** 形如 "现在 5°C · 小雨 · 湿度 87%"；不含 reportTime（缓存命中路径该字段为 null）。 */
+        public String summary;
+
+        /**
+         * 实况摘要组装（静态纯函数，便于单测；镜像 backend MorningContextService.formatLive）。
+         * 实况不可用（null）返回 null，由调用方兜底，绝不抛出。
+         */
+        public static LiveWeatherDto of(com.wjh.wakewise.core.travel.AmapResponseParser.LiveWeather live) {
+            if (live == null) {
+                return null;
+            }
+            LiveWeatherDto dto = new LiveWeatherDto();
+            dto.summary = "现在 " + live.temperatureC + "°C · " + live.weather
+                    + " · 湿度 " + live.humidity + "%";
+            return dto;
+        }
     }
 
     public static class TrafficDto {

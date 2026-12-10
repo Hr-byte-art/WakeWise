@@ -268,21 +268,31 @@ public class HomeFragment extends Fragment {
         } else {
             binding.cardWeather.setVisibility(View.GONE);
         }
-        // 天气明细：体感 · 风力 · 紫外线 · 湿度
+        // 天气明细：实况一行在前（高德"现在"天气，纯展示增强），预报明细在后，换行分隔
         com.wjh.wakewise.core.weather.WeatherRisk risk = context.weatherRisk;
-        if (risk != null && risk.available()) {
+        String liveSummary = context.liveWeather == null ? null : context.liveWeather.summary;
+        if (liveSummary != null || (risk != null && risk.available())) {
             StringBuilder detail = new StringBuilder();
-            detail.append(String.format(java.util.Locale.US, "体感 %.0f°C", risk.apparentTemperatureC()));
-            if (risk.windLevel() >= 2) {
-                detail.append(String.format(java.util.Locale.US, " · 风力 %d 级", risk.windLevel()));
+            if (liveSummary != null) {
+                detail.append(liveSummary);
             }
-            if (risk.uvIndex() > 0) {
-                String[] uvLabels = {"低", "中", "高", "很高"};
-                detail.append(" · 紫外线").append(uvLabels[Math.min(3, risk.uvLevel())]);
-                detail.append(String.format(java.util.Locale.US, "（%.1f）", risk.uvIndex()));
-            }
-            if (risk.humidity() > 0) {
-                detail.append(String.format(java.util.Locale.US, " · 湿度 %.0f%%", risk.humidity()));
+            if (risk != null && risk.available()) {
+                if (detail.length() > 0) {
+                    detail.append('\n');
+                }
+                // 预报明细：体感 · 风力 · 紫外线 · 湿度
+                detail.append(String.format(java.util.Locale.US, "体感 %.0f°C", risk.apparentTemperatureC()));
+                if (risk.windLevel() >= 2) {
+                    detail.append(String.format(java.util.Locale.US, " · 风力 %d 级", risk.windLevel()));
+                }
+                if (risk.uvIndex() > 0) {
+                    String[] uvLabels = {"低", "中", "高", "很高"};
+                    detail.append(" · 紫外线").append(uvLabels[Math.min(3, risk.uvLevel())]);
+                    detail.append(String.format(java.util.Locale.US, "（%.1f）", risk.uvIndex()));
+                }
+                if (risk.humidity() > 0) {
+                    detail.append(String.format(java.util.Locale.US, " · 湿度 %.0f%%", risk.humidity()));
+                }
             }
             binding.txtWeatherDetail.setText(detail.toString());
             binding.txtWeatherDetail.setVisibility(View.VISIBLE);
