@@ -44,10 +44,33 @@ public final class Recurrence {
 
     /** 计算 after 之后（不含 after）的下一次发生时刻；days 为空表示每天。 */
     public static Instant nextOccurrence(Set<DayOfWeek> days, LocalTime time, ZoneId zone, Instant after) {
+        return nextOccurrence(days, null, time, zone, after, null);
+    }
+
+    /**
+     * 工作日语义重载：holidayAware=true 时按中国法定节假日日历判定——
+     * 法定假期当天跳过；调休补班日（周末上班）视为工作日，即使周几不在 days 集合内也触发。
+     * holidayOverrides 来自 Room 缓存表（在线刷新写入），null = 只用内置表；
+     * holidayAware=null/false 时与旧逻辑逐位一致（非空 days 8 天内必中，30 天窗口行为恒等）。
+     * 窗口取 30 天：足够跨最长春节连休（9 天）+ 降级安全余量。
+     */
+    public static Instant nextOccurrence(Set<DayOfWeek> days, Boolean holidayAware,
+                                         LocalTime time, ZoneId zone, Instant after,
+                                         Map<LocalDate, ChinaHolidayCalendar.DayType> holidayOverrides) {
+        // 空集合是无效输入（parse 对空 CSV 返回 allOf，UI 校验至少一天）：
+        // 显式抛错兜底，防止 holidayAware=true 时补班日命中规则给"无重复日"闹钟排程
+        if (days == null || days.isEmpty()) {
+            throw new IllegalArgumentException("无法计算下一次触发时间");
+        }
         LocalDate today = LocalDate.ofInstant(after, zone);
-        for (int i = 0; i <= 7; i++) {
+        boolean aware = Boolean.TRUE.equals(holidayAware);
+        for (int i = 0; i <= 30; i++) {
             LocalDate date = today.plusDays(i);
-            if (!days.contains(date.getDayOfWeek())) {
+            ChinaHolidayCalendar.DayType type =
+                    aware ? ChinaHolidayCalendar.typeOf(date, holidayOverrides) : null;
+            boolean hit = (days.contains(date.getDayOfWeek()) && type != ChinaHolidayCalendar.DayType.HOLIDAY)
+                    || (aware && type == ChinaHolidayCalendar.DayType.SWAPPED_WORKDAY);
+            if (!hit) {
                 continue;
             }
             Instant candidate = date.atTime(time).atZone(zone).toInstant();
