@@ -24,6 +24,7 @@
 | 高德实况天气（实况增强） | ✅ 已实现（2026-12-10） | 仅"此刻天气"展示：首页/响铃页/后端晨间简报显示"现在 X°C · 天气现象 · 湿度"（30min TTL 缓存，后端 Flyway V6 / Android Room v12）；**预报与决策输入仍全部来自 Open-Meteo**，高德实况不参与决策；BYOK key 未配置或调用失败自动缺失回落，不影响预报与闹钟；真机 BYOK 验证待跑 |
 | 外部服务凭据 BYOK（设置页自带高德 key / LLM 三项） | ✅ 已实现 | 单机版存 EncryptedSharedPreferences（Android Keystore AES-256-GCM），只写不回显明文；解析链「显式禁用 ＞ 用户配置 ＞ 关闭」且解析永不抛（红线）；服务端版为 V5 per-user 表；凭据连通性校验、多凭据轮换为规划 |
 | 明早计划可预览 | ✅ 已实现 | 单机版直接调本地引擎（不落库）；服务端版 `POST /alarms/{id}/preview`（保存后预览）；"固定时间"如实返回基线即推荐（delta=0、KEEP_BASELINE） |
+| 重复日快捷 + 法定节假日感知 | ✅ 已实现（2026-12-11） | 编辑页"工作日/周末/每天"三枚快捷 Chip；"工作日"感知中国法定节假日（假期当天不响、调休补班周六日照响），内置 2026/2027 国办公告数据（纯函数 `ChinaHolidayCalendar`、排程可回放），超覆盖年份降级字面周一~五并提示；编辑页"刷新节假日"手动在线刷新（Room v13 非破坏迁移 + `holiday_cache` 整年覆盖缓存，失败零影响）；真机验证通过（v12→v13 保数据、假数据逐日核对、刷新落库 73 行） |
 | `WAKE_AT` 决策留痕 | ✅ 已实现 | 两类闹钟语义统一：固定时间闹钟同样写 decision_history（DISPATCHING / delta=0 / KEEP_BASELINE）+ 刷下次触发时间 |
 | Morning Agent | ⚠️ 部分 | 单机版为 WorkManager 6h 周期评估 + 自动布防边界判定（服务端版为 Quartz 22:00）；无 Spring AI、无工具调用 |
 | 技术栈 | ✅ 如实表述 | **原生 Android（Java 17 + Room + WorkManager + AppWidget）为核心运行时**；算法层纯 Java 可 JUnit 直测；外部服务 Open-Meteo / OpenAI 兼容端点 / 高德（均 App 直连 HTTPS）；服务端形态另有 Java 21 + Spring Boot + MySQL(Flyway) + Quartz + JWT 的完整实现；Spring AI、Redis、RabbitMQ、Docker 为规划 |

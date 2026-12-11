@@ -68,8 +68,10 @@ public abstract class LocalAlarmStore extends RoomDatabase {
                 @Override
                 public void migrate(@androidx.annotation.NonNull androidx.sqlite.db.SupportSQLiteDatabase db) {
                     db.execSQL("ALTER TABLE alarms ADD COLUMN holidayAware INTEGER");
+                    // dayType 与实体一致：普通 String 字段 = 可空列（写 NOT NULL 会让
+                    // Room 表校验不一致 → 启动即崩，真机验证发现过）
                     db.execSQL("CREATE TABLE IF NOT EXISTS holiday_cache ("
-                            + "date TEXT NOT NULL, dayType TEXT NOT NULL, PRIMARY KEY(date))");
+                            + "date TEXT NOT NULL, dayType TEXT, PRIMARY KEY(date))");
                 }
             };
 
