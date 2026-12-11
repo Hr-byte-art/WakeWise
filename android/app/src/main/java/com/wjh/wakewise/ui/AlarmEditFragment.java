@@ -31,6 +31,7 @@ import com.wjh.wakewise.data.local.AlarmEntity;
 import com.wjh.wakewise.data.local.AlarmRuleEntity;
 import com.wjh.wakewise.data.local.CoreMappers;
 import com.wjh.wakewise.databinding.FragmentAlarmEditBinding;
+import com.wjh.wakewise.domain.HolidayTableRefresher;
 import com.wjh.wakewise.domain.Wiring;
 import com.wjh.wakewise.sync.PlanSyncWorker;
 
@@ -51,6 +52,8 @@ public class AlarmEditFragment extends Fragment {
     private String selectedTime = "08:45";
     /** 编辑模式：非空表示更新该闹钟（null = 新建）。 */
     private String editingAlarmId;
+    /** 节假日感知标记（null/false = 字面语义）：快捷 Chip 命中"工作日"时为 true。 */
+    private Boolean dayHolidayAware = null;
     /** 选点得到的目的地坐标（POI 搜索选中后写入，保存时落库）；null 表示未选点。 */
     private String selectedDestLng;
     private String selectedDestLat;
@@ -177,6 +180,8 @@ public class AlarmEditFragment extends Fragment {
         });
 
         binding.btnSave.setOnClickListener(v -> save());
+        setupRepeatChips();
+        binding.btnRefreshHoliday.setOnClickListener(v -> refreshHolidays());
         binding.btnPreview.setOnClickListener(v -> preview());
         binding.btnSearchDestination.setOnClickListener(v -> searchDestination());
         binding.layoutDestWifi.setEndIconOnClickListener(v -> pickDestWifi());
@@ -187,6 +192,111 @@ public class AlarmEditFragment extends Fragment {
             loadExisting();
         }
         return binding.getRoot();
+    }
+
+    // ------------------------------------------------------- 重复日快捷 Chip
+
+    /**
+     * Chip 与周几复选框接线。程序化 setChecked 不触发 OnClickListener——
+     * 复选框挂 OnClickListener 而非 OnCheckedChangeListener，天然区分用户点击，
+     * 保证 Chip 自己批量勾选时不会走"手动改动→清 Chip"分支。
+     */
+    private void setupRepeatChips() {
+        binding.chipWorkday.setOnClickListener(v -> applyQuick(RepeatChipLogic.Quick.WORKDAY));
+        binding.chipWeekend.setOnClickListener(v -> applyQuick(RepeatChipLogic.Quick.WEEKEND));
+        binding.chipEveryday.setOnClickListener(v -> applyQuick(RepeatChipLogic.Quick.EVERYDAY));
+
+        android.widget.CompoundButton.OnClickListener manualClear = v -> {
+            dayHolidayAware = RepeatChipLogic.onManualDayToggle(currentState()).holidayAware();
+            binding.chipGroupRepeat.clearCheck();
+            updateHolidayHint();
+        };
+        binding.chkMo.setOnClickListener(manualClear);
+        binding.chkTu.setOnClickListener(manualClear);
+        binding.chkWe.setOnClickListener(manualClear);
+        binding.chkTh.setOnClickListener(manualClear);
+        binding.chkFr.setOnClickListener(manualClear);
+        binding.chkSa.setOnClickListener(manualClear);
+        binding.chkSu.setOnClickListener(manualClear);
+    }
+
+    private void applyQuick(RepeatChipLogic.Quick quick) {
+        RepeatChipLogic.State state = RepeatChipLogic.apply(quick);
+        dayHolidayAware = state.holidayAware();
+        java.util.Set<java.time.DayOfWeek> days = state.days();
+        binding.chkMo.setChecked(days.contains(java.time.DayOfWeek.MONDAY));
+        binding.chkTu.setChecked(days.contains(java.time.DayOfWeek.TUESDAY));
+        binding.chkWe.setChecked(days.contains(java.time.DayOfWeek.WEDNESDAY));
+        binding.chkTh.setChecked(days.contains(java.time.DayOfWeek.THURSDAY));
+        binding.chkFr.setChecked(days.contains(java.time.DayOfWeek.FRIDAY));
+        binding.chkSa.setChecked(days.contains(java.time.DayOfWeek.SATURDAY));
+        binding.chkSu.setChecked(days.contains(java.time.DayOfWeek.SUNDAY));
+        updateHolidayHint();
+    }
+
+    private RepeatChipLogic.State currentState() {
+        return new RepeatChipLogic.State(
+                com.wjh.wakewise.core.alarm.Recurrence.parse(collectRecurrence()),
+                dayHolidayAware);
+    }
+
+    /** 按覆盖范围切提示可见性与文案（缓存年份从 Room 现读，合并内置年段）。 */
+    private void updateHolidayHint() {
+        if (binding == null) {
+            return;
+        }
+        boolean hint;
+        int maxYear;
+        try {
+            java.util.Set<Integer> coveredYears = new java.util.HashSet<>();
+            for (com.wjh.wakewise.data.local.HolidayCacheEntity row
+                    : LocalAlarmStore.get(requireContext()).holidayCacheDao().listAll()) {
+                try {
+                    coveredYears.add(java.time.LocalDate.parse(row.date).getYear());
+                } catch (Exception ignored) {
+                    // 坏行跳过
+                }
+            }
+            hint = RepeatChipLogic.needsCoverageHint(currentState(),
+                    java.time.LocalDate.now(), coveredYears);
+            maxYear = RepeatChipLogic.maxCoveredYear(coveredYears);
+        } catch (Exception e) {
+            // 读缓存失败：只按内置表判定（增强链路）
+            hint = RepeatChipLogic.needsCoverageHint(currentState(),
+                    java.time.LocalDate.now(), java.util.Set.of());
+            maxYear = RepeatChipLogic.maxCoveredYear(java.util.Set.of());
+        }
+        binding.textHolidayHint.setVisibility(hint ? View.VISIBLE : View.GONE);
+        if (hint) {
+            binding.textHolidayHint.setText(getString(R.string.holiday_hint_cover_until, maxYear));
+        }
+    }
+
+    /** 手动刷新节假日表（增强链路：失败只 Toast，不动任何已布防闹钟）。 */
+    private void refreshHolidays() {
+        binding.btnRefreshHoliday.setEnabled(false);
+        binding.btnRefreshHoliday.setText(R.string.holiday_refreshing);
+        Async.run(() -> {
+            HolidayTableRefresher.RefreshResult result =
+                    new HolidayTableRefresher(LocalAlarmStore.get(requireContext()).holidayCacheDao())
+                            .refresh();
+            Async.main(() -> {
+                if (binding == null) {
+                    return;
+                }
+                binding.btnRefreshHoliday.setEnabled(true);
+                binding.btnRefreshHoliday.setText(R.string.holiday_refresh);
+                if (result.ok()) {
+                    Toast.makeText(requireContext(),
+                            getString(R.string.holiday_refresh_ok, result.updatedThroughYear()),
+                            Toast.LENGTH_SHORT).show();
+                    updateHolidayHint();
+                } else {
+                    Toast.makeText(requireContext(), R.string.holiday_refresh_failed,
+                            Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
     }
 
     /** 编辑模式：从 Room 载入闹钟 + 规则，回填表单。 */
@@ -242,6 +352,7 @@ public class AlarmEditFragment extends Fragment {
                         }
                     }
                     // 重复规则回填：按已选天勾选复选框
+                    dayHolidayAware = entity.holidayAware;
                     if (entity.recurrence != null) {
                         String[] days = entity.recurrence.split(",");
                         java.util.Set<String> daySet = new java.util.HashSet<>(java.util.Arrays.asList(days));
@@ -253,6 +364,16 @@ public class AlarmEditFragment extends Fragment {
                         binding.chkSa.setChecked(daySet.contains("SA"));
                         binding.chkSu.setChecked(daySet.contains("SU"));
                     }
+                    // 快捷 Chip 状态回填（工作日/周末/每天；其他组合 = 自定义，全不选）
+                    RepeatChipLogic.detect(currentState()).ifPresent(quick -> {
+                        int chipId = switch (quick) {
+                            case WORKDAY -> R.id.chip_workday;
+                            case WEEKEND -> R.id.chip_weekend;
+                            case EVERYDAY -> R.id.chip_everyday;
+                        };
+                        binding.chipGroupRepeat.check(chipId);
+                    });
+                    updateHolidayHint();
                 });
             } catch (Exception ignored) {
                 // 载入失败保持新建表单默认值，用户可手动填写保存
@@ -431,6 +552,7 @@ public class AlarmEditFragment extends Fragment {
         String targetType;
         String targetLocalTime;
         String recurrence;
+        Boolean holidayAware;
         String destinationLabel;
         String destWifiSsid;
         String travelMode;
@@ -446,6 +568,7 @@ public class AlarmEditFragment extends Fragment {
             alarm.setTargetLocalTime(targetLocalTime == null ? null
                     : java.time.LocalTime.parse(targetLocalTime));
             alarm.setRecurrence(recurrence);
+            alarm.setHolidayAware(holidayAware);
             alarm.setDestinationLabel(destinationLabel);
             alarm.setDestWifiSsid(destWifiSsid);
             alarm.setTravelMode(travelMode == null ? null : Alarm.TravelMode.valueOf(travelMode));
@@ -492,6 +615,7 @@ public class AlarmEditFragment extends Fragment {
         form.targetType = arriveBy ? "ARRIVE_BY" : "WAKE_AT";
         form.targetLocalTime = arriveBy ? selectedTime : null;
         form.recurrence = recurrence;
+        form.holidayAware = dayHolidayAware;
         form.destinationLabel = textOrNull(binding.inputDestination);
         form.destWifiSsid = textOrNull(binding.inputDestWifi);
         form.travelMode = TRAVEL_MODE_CODES[binding.spinnerMode.getSelectedItemPosition()];

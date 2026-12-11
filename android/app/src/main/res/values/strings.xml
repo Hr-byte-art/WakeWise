@@ -106,6 +106,14 @@
     <string name="label_max_advance">最大提前（分钟）</string>
     <string name="label_automation">自动化等级</string>
     <string name="label_days">重复</string>
+    <string name="chip_workday">工作日</string>
+    <string name="chip_weekend">周末</string>
+    <string name="chip_everyday">每天</string>
+    <string name="holiday_hint_cover_until">节假日规则覆盖至 %1$d 年，超出按周一~五处理</string>
+    <string name="holiday_refresh">刷新节假日</string>
+    <string name="holiday_refreshing">正在刷新…</string>
+    <string name="holiday_refresh_ok">已更新至 %1$d 年</string>
+    <string name="holiday_refresh_failed">刷新失败，继续使用当前规则</string>
     <string name="btn_import_calendar">从日历导入明日首个日程</string>
     <string name="toast_event_filled">已填入明日日程：%1$s · %2$s</string>
     <string name="toast_no_event_tomorrow">明日日历暂无可用日程</string>
