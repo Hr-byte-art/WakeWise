@@ -33,6 +33,7 @@ public final class CoreMappers {
         e.baselineTime = alarm.getBaselineTime() == null ? null : alarm.getBaselineTime().format(HHMM);
         e.targetLocalTime = alarm.getTargetLocalTime() == null ? null : alarm.getTargetLocalTime().format(HHMM);
         e.recurrence = alarm.getRecurrence();
+        e.holidayAware = alarm.getHolidayAware();
         e.destinationLabel = alarm.getDestinationLabel();
         e.destLng = alarm.getDestLng() == null ? null : alarm.getDestLng().toPlainString();
         e.destLat = alarm.getDestLat() == null ? null : alarm.getDestLat().toPlainString();
@@ -56,6 +57,7 @@ public final class CoreMappers {
         alarm.setBaselineTime(e.baselineTime == null ? null : LocalTime.parse(e.baselineTime));
         alarm.setTargetLocalTime(e.targetLocalTime == null ? null : LocalTime.parse(e.targetLocalTime));
         alarm.setRecurrence(e.recurrence);
+        alarm.setHolidayAware(e.holidayAware);
         alarm.setDestinationLabel(e.destinationLabel);
         alarm.setDestLng(parseDecimal(e.destLng));
         alarm.setDestLat(parseDecimal(e.destLat));

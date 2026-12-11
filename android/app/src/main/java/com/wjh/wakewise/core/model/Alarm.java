@@ -25,6 +25,9 @@ public class Alarm {
 
     private String recurrence;
 
+    /** 工作日语义开关（null = 字面周几）：true 时排程感知法定节假日（假期跳过、调休补班照响）。 */
+    private Boolean holidayAware;
+
     private String destinationLabel;
 
     /** 目的地地理编码坐标缓存（destination_label 仍是文本主输入）。 */
@@ -53,6 +56,9 @@ public class Alarm {
     public void setTargetLocalTime(LocalTime targetLocalTime) { this.targetLocalTime = targetLocalTime; }
     public String getRecurrence() { return recurrence; }
     public void setRecurrence(String recurrence) { this.recurrence = recurrence; }
+
+    public Boolean getHolidayAware() { return holidayAware; }
+    public void setHolidayAware(Boolean holidayAware) { this.holidayAware = holidayAware; }
     public String getDestinationLabel() { return destinationLabel; }
     public void setDestinationLabel(String destinationLabel) { this.destinationLabel = destinationLabel; }
     public BigDecimal getDestLng() { return destLng; }

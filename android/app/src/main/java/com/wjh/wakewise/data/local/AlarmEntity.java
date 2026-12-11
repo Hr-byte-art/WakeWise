@@ -28,6 +28,9 @@ public class AlarmEntity {
     /** "MO,TU,WE" CSV（Recurrence.parse 的输入）。 */
     public String recurrence;
 
+    /** 工作日语义开关（null = 字面周几）：true 时排程感知法定节假日（假期跳过、调休补班照响）。 */
+    public Boolean holidayAware;
+
     public String destinationLabel;
 
     /** 地理编码坐标缓存（字符串小数，null 表示未编码）。 */
