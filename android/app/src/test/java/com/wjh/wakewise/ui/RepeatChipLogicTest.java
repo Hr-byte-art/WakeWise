@@ -103,4 +103,24 @@ public class RepeatChipLogicTest {
     public void 空集合回退内置覆盖年() {
         assertThat(RepeatChipLogic.maxCoveredYear(Set.of())).isEqualTo(2027);
     }
+
+    // ------------------------------------------------ 缓存行 → 年份集合（Final review Important #1）
+
+    @Test
+    public void 缓存行转年份集合() {
+        var rows = java.util.List.of(
+                new com.wjh.wakewise.data.local.HolidayCacheEntity("2028-01-01", "HOLIDAY"),
+                new com.wjh.wakewise.data.local.HolidayCacheEntity("2028-10-01", "HOLIDAY"),
+                new com.wjh.wakewise.data.local.HolidayCacheEntity("2029-02-05", "SWAPPED_WORKDAY"));
+        assertThat(RepeatChipLogic.yearsOf(rows)).containsExactlyInAnyOrder(2028, 2029);
+    }
+
+    @Test
+    public void 缓存坏行跳过不炸() {
+        var rows = java.util.List.of(
+                new com.wjh.wakewise.data.local.HolidayCacheEntity("not-a-date", "HOLIDAY"),
+                new com.wjh.wakewise.data.local.HolidayCacheEntity("2028-01-01", "HOLIDAY"));
+        assertThat(RepeatChipLogic.yearsOf(rows)).containsExactly(2028);
+        assertThat(RepeatChipLogic.yearsOf(null)).isEmpty();
+    }
 }

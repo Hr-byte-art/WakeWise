@@ -55,16 +55,26 @@ public class HolidayTableRefresher {
     }
 
     /**
+     * 需要请求的年份区间：当年起、直到内置表覆盖年 + 1，且**永远至少含当年**。
+     * 独立成纯函数便于单测"内置表落后多年"的边界（设备年份不可注入，见 RefreshYearsTest）。
+     */
+    static List<Integer> yearsToRefresh(int currentYear, int throughYear) {
+        int last = Math.max(throughYear + 1, currentYear);
+        List<Integer> years = new ArrayList<>();
+        for (int y = currentYear; y <= last; y++) {
+            years.add(y);
+        }
+        return years;
+    }
+
+    /**
      * 拉取当年 + 内置表外的年份（至少当年），成功年份整年覆盖写缓存。
      * 口径校验失败/网络失败的年份直接跳过；全部失败 → ok=false。
      */
     public RefreshResult refresh() {
         int currentYear = java.time.LocalDate.now().getYear();
         int throughYear = ChinaHolidayCalendar.coveredThroughYear().orElse(currentYear - 1);
-        List<Integer> years = new ArrayList<>();
-        for (int y = currentYear; y <= throughYear + 1; y++) {
-            years.add(y);
-        }
+        List<Integer> years = yearsToRefresh(currentYear, throughYear);
         int maxUpdated = Integer.MIN_VALUE;
         List<String> updated = new ArrayList<>();
         for (int year : years) {

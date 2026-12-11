@@ -135,6 +135,27 @@ public class HolidayTableRefresherTest {
     }
 
     @Test
+    public void 内置表落后多年时仍请求当年() {
+        // Final review Important #3：years 循环曾以 coveredThroughYear+1 为上限，
+        // 若设备年份远超内置表（如 2030 vs 覆盖到 2027），循环体为空、刷新永久失败。
+        // 钉死：无论内置表多旧，至少请求当年。
+        int thisYear = java.time.LocalDate.now().getYear();
+        server.setDispatcher(new PathDispatcher() {
+            @Override
+            MockResponse responseFor(RecordedRequest request) {
+                if (request.getPath().equals("/" + thisYear + ".json")) {
+                    return new MockResponse().setBody(
+                            yearBody(day(thisYear + "-02-14", false), day(thisYear + "-02-17", true)));
+                }
+                return new MockResponse().setResponseCode(404);
+            }
+        });
+        var result = refresher.refresh();
+        assertThat(result.ok()).isTrue();
+        assertThat(result.updatedThroughYear()).isGreaterThanOrEqualTo(thisYear);
+    }
+
+    @Test
     public void 已有旧缓存行_刷新失败时原样保留() {
         dao.rows = List.of(new HolidayCacheEntity("2026-10-01", "HOLIDAY"));
         server.setDispatcher(new PathDispatcher() {

@@ -87,4 +87,26 @@ public final class RepeatChipLogic {
         }
         return max;
     }
+
+    /**
+     * 缓存行 → 年份集合（UI 在后台线程读 Room 后调这里，避免主线程查库；
+     * 坏行跳过，null/空返回空集合）。
+     */
+    public static Set<Integer> yearsOf(java.util.List<com.wjh.wakewise.data.local.HolidayCacheEntity> rows) {
+        Set<Integer> years = new java.util.HashSet<>();
+        if (rows == null) {
+            return years;
+        }
+        for (com.wjh.wakewise.data.local.HolidayCacheEntity row : rows) {
+            if (row == null || row.date == null) {
+                continue;
+            }
+            try {
+                years.add(LocalDate.parse(row.date).getYear());
+            } catch (Exception ignored) {
+                // 坏行跳过：增强链路纪律
+            }
+        }
+        return years;
+    }
 }

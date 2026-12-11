@@ -80,6 +80,7 @@ public class HolidayApiParserTest {
     public void 其它年份行被跳过不污染本年() {
         String json = body(
                 day("春节", "2026-02-17", true),
+                day("春节", "2026-02-14", false),
                 day("春节", "2027-02-05", true));
         var result = HolidayApiParser.parse(json, 2026);
         assertThat(result).isPresent();
@@ -90,7 +91,29 @@ public class HolidayApiParserTest {
     @Test
     public void 多余未知字段被忽略() {
         String json = "{\"year\":2026,\"$schema\":\"x\",\"days\":["
-                + "{\"name\":\"春节\",\"date\":\"2026-02-17\",\"isOffDay\":true,\"extra\":123}]}";
+                + "{\"name\":\"春节\",\"date\":\"2026-02-17\",\"isOffDay\":true,\"extra\":123},"
+                + "{\"name\":\"春节\",\"date\":\"2026-02-14\",\"isOffDay\":false}]}";
         assertThat(HolidayApiParser.parse(json, 2026)).isPresent();
+    }
+
+    // ------------------------------------------------ 整年完整性（Final review Important #2）
+
+    @Test
+    public void 全年只有放假日无补班日_整年拒绝() {
+        // 截断/半张表口径：官方每一年都有调休补班日；全 true 的数据说明缺补班字段，
+        // 落缓存会让 2028+ 的补班周六漏响——宁可拒绝回落内置表
+        String json = body(
+                day("春节", "2028-02-01", true),
+                day("春节", "2028-02-02", true),
+                day("国庆", "2028-10-01", true));
+        assertThat(HolidayApiParser.parse(json, 2028)).isEmpty();
+    }
+
+    @Test
+    public void 全年只有补班日无放假日_整年拒绝() {
+        String json = body(
+                day("春节", "2028-01-29", false),
+                day("国庆", "2028-09-30", false));
+        assertThat(HolidayApiParser.parse(json, 2028)).isEmpty();
     }
 }

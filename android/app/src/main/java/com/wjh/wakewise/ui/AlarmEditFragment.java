@@ -240,36 +240,40 @@ public class AlarmEditFragment extends Fragment {
                 dayHolidayAware);
     }
 
-    /** 按覆盖范围切提示可见性与文案（缓存年份从 Room 现读，合并内置年段）。 */
+    /**
+     * 按覆盖范围切提示可见性与文案。缓存年份须在后台线程读 Room
+     * （LocalAlarmStore 未开 allowMainThreadQueries，主线程查库会抛异常），
+     * 读完后回主线程更新提示。
+     */
     private void updateHolidayHint() {
         if (binding == null) {
             return;
         }
-        boolean hint;
-        int maxYear;
-        try {
-            java.util.Set<Integer> coveredYears = new java.util.HashSet<>();
-            for (com.wjh.wakewise.data.local.HolidayCacheEntity row
-                    : LocalAlarmStore.get(requireContext()).holidayCacheDao().listAll()) {
-                try {
-                    coveredYears.add(java.time.LocalDate.parse(row.date).getYear());
-                } catch (Exception ignored) {
-                    // 坏行跳过
-                }
+        final RepeatChipLogic.State state = currentState();
+        Async.run(() -> {
+            java.util.Set<Integer> coveredYears;
+            try {
+                coveredYears = RepeatChipLogic.yearsOf(
+                        LocalAlarmStore.get(requireContext()).holidayCacheDao().listAll());
+            } catch (Exception e) {
+                // 读缓存失败：只按内置表判定（增强链路）
+                coveredYears = java.util.Set.of();
             }
-            hint = RepeatChipLogic.needsCoverageHint(currentState(),
-                    java.time.LocalDate.now(), coveredYears);
-            maxYear = RepeatChipLogic.maxCoveredYear(coveredYears);
-        } catch (Exception e) {
-            // 读缓存失败：只按内置表判定（增强链路）
-            hint = RepeatChipLogic.needsCoverageHint(currentState(),
-                    java.time.LocalDate.now(), java.util.Set.of());
-            maxYear = RepeatChipLogic.maxCoveredYear(java.util.Set.of());
-        }
-        binding.textHolidayHint.setVisibility(hint ? View.VISIBLE : View.GONE);
-        if (hint) {
-            binding.textHolidayHint.setText(getString(R.string.holiday_hint_cover_until, maxYear));
-        }
+            final java.util.Set<Integer> years = coveredYears;
+            Async.main(() -> {
+                if (binding == null) {
+                    return;
+                }
+                boolean hint = RepeatChipLogic.needsCoverageHint(
+                        state, java.time.LocalDate.now(), years);
+                int maxYear = RepeatChipLogic.maxCoveredYear(years);
+                binding.textHolidayHint.setVisibility(hint ? View.VISIBLE : View.GONE);
+                if (hint) {
+                    binding.textHolidayHint.setText(
+                            getString(R.string.holiday_hint_cover_until, maxYear));
+                }
+            });
+        });
     }
 
     /** 手动刷新节假日表（增强链路：失败只 Toast，不动任何已布防闹钟）。 */

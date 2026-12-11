@@ -83,6 +83,18 @@ public final class HolidayApiParser {
             if (map.isEmpty()) {
                 return Optional.empty();
             }
+            // 整年完整性：官方每一年都同时有放假日与调休补班日。
+            // 只出现一类说明数据被截断/口径错位——落缓存会让该年成为唯一来源后
+            // 漏响补班周六或假期误响，宁可整年拒绝、回落内置表（Final review Important #2）。
+            boolean hasHoliday = false;
+            boolean hasSwapped = false;
+            for (ChinaHolidayCalendar.DayType t : map.values()) {
+                hasHoliday |= t == ChinaHolidayCalendar.DayType.HOLIDAY;
+                hasSwapped |= t == ChinaHolidayCalendar.DayType.SWAPPED_WORKDAY;
+            }
+            if (!hasHoliday || !hasSwapped) {
+                return Optional.empty();
+            }
             return Optional.of(new YearData(year, Map.copyOf(map)));
         } catch (Exception e) {
             // 增强链路：任何异常都视为源不可用，不抛
