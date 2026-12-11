@@ -49,7 +49,11 @@ public class Wiring {
                 new DecisionEngine(), // 安全余量默认 5/8/3，与后端一致
                 new LlmExplanationGenerator(chatClient),
                 new LocalNotifier(context),
-                Instant::now);
+                Instant::now,
+                30, java.time.Duration.ofMinutes(2), java.time.Duration.ofMinutes(1),
+                OfflineDecisionOrchestrator.BehaviorConfig.defaults(),
+                // 节假日缓存源：每次现读 Room（排程低频，读一次无所谓，避免内存缓存失效）
+                () -> com.wjh.wakewise.sync.PlanSyncWorker.loadHolidayOverrides(db.holidayCacheDao()));
     }
 
     public static Wiring get(Context context) {

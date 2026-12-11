@@ -12,6 +12,7 @@ import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 
 import com.wjh.wakewise.alarm.AlarmScheduler;
+import com.wjh.wakewise.core.alarm.ChinaHolidayCalendar;
 import com.wjh.wakewise.core.alarm.Recurrence;
 import com.wjh.wakewise.core.model.Alarm;
 import com.wjh.wakewise.data.LocalAlarmStore;
@@ -110,7 +111,7 @@ public class PlanSyncWorker extends Worker {
                 continue;
             }
             Alarm alarm = CoreMappers.toCore(entity);
-            long next = nextOccurrenceMillis(alarm);
+            long next = nextOccurrenceMillis(alarm, loadHolidayOverrides(store.holidayCacheDao()));
             String syntheticId = "baseline-" + alarm.getId();
             ScheduledAlarm existing = store.scheduledAlarmDao().findByPlanId(syntheticId);
             if (existing != null && existing.wakeAtMillis == next) {
@@ -301,10 +302,36 @@ public class PlanSyncWorker extends Worker {
 
     /** 在设备本地时区计算 WAKE_AT 的下一次响铃时刻（core Recurrence 纯函数）。 */
     static long nextOccurrenceMillis(Alarm alarm) {
+        return nextOccurrenceMillis(alarm, null);
+    }
+
+    /** 节假日感知版：overrides 来自 holiday_cache 缓存表（在线刷新写入，空表 = null 只用内置）。 */
+    static long nextOccurrenceMillis(Alarm alarm,
+                                     java.util.Map<java.time.LocalDate, ChinaHolidayCalendar.DayType> overrides) {
         ZoneId zone = ZoneId.of(alarmTimezoneFallback());
         return Recurrence.nextOccurrence(
-                Recurrence.parse(alarm.getRecurrence()),
-                alarm.getBaselineTime(), zone, Instant.now()).toEpochMilli();
+                Recurrence.parse(alarm.getRecurrence()), alarm.getHolidayAware(),
+                alarm.getBaselineTime(), zone, Instant.now(), overrides).toEpochMilli();
+    }
+
+    /** 缓存表 → overrides Map（date 字符串转 LocalDate；空表返回 null 只用内置表）。
+     * public：Wiring（domain 包）的生产注入也走这里，单一转换口径。 */
+    public static java.util.Map<java.time.LocalDate, ChinaHolidayCalendar.DayType> loadHolidayOverrides(
+            com.wjh.wakewise.data.local.HolidayCacheDao dao) {
+        java.util.List<com.wjh.wakewise.data.local.HolidayCacheEntity> rows = dao.listAll();
+        if (rows.isEmpty()) {
+            return null;
+        }
+        java.util.Map<java.time.LocalDate, ChinaHolidayCalendar.DayType> map = new java.util.HashMap<>();
+        for (com.wjh.wakewise.data.local.HolidayCacheEntity row : rows) {
+            try {
+                map.put(java.time.LocalDate.parse(row.date),
+                        ChinaHolidayCalendar.DayType.valueOf(row.dayType));
+            } catch (Exception ignored) {
+                // 坏行跳过：增强链路纪律，单行脏数据不让排程失败
+            }
+        }
+        return map.isEmpty() ? null : map;
     }
 
     private static String alarmTimezoneFallback() {

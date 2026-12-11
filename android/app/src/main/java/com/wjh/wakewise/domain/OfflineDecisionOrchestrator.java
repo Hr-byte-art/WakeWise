@@ -1,5 +1,6 @@
 package com.wjh.wakewise.domain;
 
+import com.wjh.wakewise.core.alarm.ChinaHolidayCalendar;
 import com.wjh.wakewise.core.alarm.Recurrence;
 import com.wjh.wakewise.core.ai.ExplanationGenerator;
 import com.wjh.wakewise.core.ai.LlmEndpoint;
@@ -19,6 +20,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 离线决策编排器（自 backend DecisionService 移植的编排骨架，算法语义逐字节保留）：
@@ -47,6 +49,9 @@ public class OfflineDecisionOrchestrator {
     private final Notifier notifier;
     private final Clock clock;
 
+    /** 节假日缓存数据源（增强链路：每次现读 Room，null = 只用内置表）。 */
+    private final HolidaySource holidaySource;
+
     private final int autoArmMaxAdvance;
     private final Duration eventMaxFutureSkew;
     private final Duration eventPastMargin;
@@ -74,6 +79,16 @@ public class OfflineDecisionOrchestrator {
                                        ExplanationGenerator explanationGenerator, Notifier notifier, Clock clock,
                                        int autoArmMaxAdvance, Duration eventMaxFutureSkew, Duration eventPastMargin,
                                        BehaviorConfig behaviorConfig) {
+        this(store, weatherSource, etaSource, byokSource, engine, explanationGenerator, notifier, clock,
+                autoArmMaxAdvance, eventMaxFutureSkew, eventPastMargin, behaviorConfig,
+                () -> null);
+    }
+
+    public OfflineDecisionOrchestrator(Store store, WeatherSource weatherSource, EtaSource etaSource,
+                                       ByokSource byokSource, DecisionEngine engine,
+                                       ExplanationGenerator explanationGenerator, Notifier notifier, Clock clock,
+                                       int autoArmMaxAdvance, Duration eventMaxFutureSkew, Duration eventPastMargin,
+                                       BehaviorConfig behaviorConfig, HolidaySource holidaySource) {
         this.store = store;
         this.weatherSource = weatherSource;
         this.etaSource = etaSource;
@@ -86,6 +101,7 @@ public class OfflineDecisionOrchestrator {
         this.eventMaxFutureSkew = eventMaxFutureSkew;
         this.eventPastMargin = eventPastMargin;
         this.behaviorConfig = behaviorConfig;
+        this.holidaySource = holidaySource;
     }
 
     // ------------------------------------------------------------------ 持久化模型（端口内的最小载体）
@@ -100,8 +116,14 @@ public class OfflineDecisionOrchestrator {
                           String modelVersion, String triggerType, Instant createdAt) {
     }
 
-    // ------------------------------------------------------------------ 评估（对应 evaluateAndPropose）
+    /** 下一次发生时刻（三处 nextOccurrence 共用形态）：工作日语义 + 缓存 overrides 注入。 */
+    private Instant nextWakeOccurrence(Alarm alarm, ZoneId zone, java.time.LocalTime time) {
+        return Recurrence.nextOccurrence(
+                Recurrence.parse(alarm.getRecurrence()), alarm.getHolidayAware(),
+                time, zone, clock.now(), holidaySource.overrides());
+    }
 
+    // ------------------------------------------------------------------ 评估（对应 evaluateAndPropose）
     /**
      * 评估并落库：夜间任务与手动评估共用入口。
      * 停用闹钟返回 null；ARRIVE_BY 走全链路，WAKE_AT 固定时间直发 DISPATCHING。
@@ -165,8 +187,7 @@ public class OfflineDecisionOrchestrator {
             return compute(alarm, user, overrideMaxAdvance, formRule);
         }
         ZoneId zone = ZoneId.of(user.getTimezone());
-        Instant wakeAt = Recurrence.nextOccurrence(
-                Recurrence.parse(alarm.getRecurrence()), alarm.getBaselineTime(), zone, clock.now());
+        Instant wakeAt = nextWakeOccurrence(alarm, zone, alarm.getBaselineTime());
         WeatherRisk weather = weatherSource.morningRisk(user, LocalDate.ofInstant(wakeAt, zone), zone);
         double confidence = weather.available() ? 0.65 + 0.30 * weather.qualityScore() : 0.55;
         LlmEndpoint llmEndpoint = byokSource.llmEndpoint();
@@ -186,8 +207,7 @@ public class OfflineDecisionOrchestrator {
      */
     private WakePlan evaluateWakeAt(Alarm alarm, UserProfile user, String trigger) {
         ZoneId zone = ZoneId.of(user.getTimezone());
-        Instant wakeAt = Recurrence.nextOccurrence(
-                Recurrence.parse(alarm.getRecurrence()), alarm.getBaselineTime(), zone, clock.now());
+        Instant wakeAt = nextWakeOccurrence(alarm, zone, alarm.getBaselineTime());
         LocalDate targetDate = LocalDate.ofInstant(wakeAt, zone);
         WeatherRisk weather = weatherSource.morningRisk(user, targetDate, zone);
         double confidence = weather.available() ? 0.65 + 0.30 * weather.qualityScore() : 0.55;
@@ -224,8 +244,7 @@ public class OfflineDecisionOrchestrator {
     private WakePlan compute(Alarm alarm, UserProfile user, Integer overrideMaxAdvance,
                              AlarmRule formRule) {
         ZoneId zone = ZoneId.of(user.getTimezone());
-        Instant targetAt = Recurrence.nextOccurrence(
-                Recurrence.parse(alarm.getRecurrence()), alarm.getTargetLocalTime(), zone, clock.now());
+        Instant targetAt = nextWakeOccurrence(alarm, zone, alarm.getTargetLocalTime());
         LocalDate targetDate = LocalDate.ofInstant(targetAt, zone);
 
         AlarmRule rule = formRule != null ? formRule : requireRule(alarm.getId());
@@ -682,5 +701,10 @@ public class OfflineDecisionOrchestrator {
     /** 时钟端口（测试可固定）。 */
     public interface Clock {
         Instant now();
+    }
+
+    /** 节假日缓存数据源（与 EtaSource/ByokSource 同款端口风格；实现侧现读 Room）。 */
+    public interface HolidaySource {
+        Map<LocalDate, ChinaHolidayCalendar.DayType> overrides();
     }
 }
