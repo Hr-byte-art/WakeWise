@@ -173,6 +173,12 @@ public class RoomStore implements OfflineDecisionOrchestrator.Store {
     @Override
     public void insertEvent(String eventId, String planId, String type,
                             Instant occurredAt, Instant receivedAt) {
+        insertEvent(eventId, planId, type, occurredAt, receivedAt, null);
+    }
+
+    @Override
+    public void insertEvent(String eventId, String planId, String type,
+                            Instant occurredAt, Instant receivedAt, String source) {
         DeviceEventEntity e = new DeviceEventEntity();
         e.id = Ids.newId();
         e.eventId = eventId;
@@ -180,6 +186,7 @@ public class RoomStore implements OfflineDecisionOrchestrator.Store {
         e.type = type;
         e.occurredAt = occurredAt.toEpochMilli();
         e.receivedAt = receivedAt.toEpochMilli();
+        e.source = source == null || source.isBlank() ? "UNKNOWN" : source.trim();
         db.deviceEventDao().insert(e);
     }
 

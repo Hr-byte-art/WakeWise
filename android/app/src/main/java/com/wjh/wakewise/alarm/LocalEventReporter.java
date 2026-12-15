@@ -18,11 +18,20 @@ public final class LocalEventReporter {
     }
 
     public static void report(Context context, String planId, String type) {
+        report(context, planId, type, "UNKNOWN");
+    }
+
+    /** 来源常量：手动打卡 / WiFi 自动判定（默认 UNKNOWN 供既有调用）。 */
+    public static final String SOURCE_MANUAL = "MANUAL";
+    public static final String SOURCE_WIFI_AUTO = "WIFI_AUTO";
+
+    /** 带来源的上报：出门/到达事件的来源随事件持久化。 */
+    public static void report(Context context, String planId, String type, String source) {
         String eventId = "evt-" + UUID.randomUUID();
         String occurredAt = java.time.Instant.now().toString();
         Async.run(() -> {
             try {
-                Wiring.get(context).recordDeviceEvent(eventId, planId, type, occurredAt);
+                Wiring.get(context).recordDeviceEvent(eventId, planId, type, occurredAt, source);
             } catch (Exception ignored) {
                 // 事件链路尽力而为：单机本地写库失败率可忽略，失败即丢（无 outbox 重试场景）
             }

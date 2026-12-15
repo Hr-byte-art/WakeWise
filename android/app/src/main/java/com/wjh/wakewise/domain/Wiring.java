@@ -98,7 +98,13 @@ public class Wiring {
 
     /** 事件入口（事务内；校准由编排器在事务提交语义之外触发）。 */
     public void recordDeviceEvent(String eventId, String planId, String type, String occurredAtText) {
-        store.inTx(() -> orchestrator.recordDeviceEvent(eventId, planId, type, occurredAtText));
+        recordDeviceEvent(eventId, planId, type, occurredAtText, null);
+    }
+
+    /** 带来源的事件入口：source 随事件与历史记录持久化（出门/到达 first-write-wins 成对）。 */
+    public void recordDeviceEvent(String eventId, String planId, String type,
+                                  String occurredAtText, String source) {
+        store.inTx(() -> orchestrator.recordDeviceEvent(eventId, planId, type, occurredAtText, source));
     }
 
     // ------------------------------------------------------------------ 本地画像（单机版无注册登录）

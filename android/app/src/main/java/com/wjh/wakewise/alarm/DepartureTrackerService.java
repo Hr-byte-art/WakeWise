@@ -365,7 +365,7 @@ public class DepartureTrackerService extends Service {
             return;
         }
         if (planId != null) {
-            LocalEventReporter.report(this, planId, EVENT_USER_ARRIVED);
+            LocalEventReporter.report(this, planId, EVENT_USER_ARRIVED, LocalEventReporter.SOURCE_WIFI_AUTO);
         }
         finishTracking();
     }
@@ -398,7 +398,7 @@ public class DepartureTrackerService extends Service {
         }
         if (result.shouldReportLeftHome()) {
             if (planId != null) {
-                LocalEventReporter.report(this, planId, EVENT_USER_LEFT_HOME);
+                LocalEventReporter.report(this, planId, EVENT_USER_LEFT_HOME, LocalEventReporter.SOURCE_WIFI_AUTO);
             }
             // 判出门即终态：撤掉出门侧监听省电；到达侧未启用时不再有可检测目标，收摊
             unregisterQuietly(departureCallback);

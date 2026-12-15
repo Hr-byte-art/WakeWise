@@ -31,8 +31,14 @@ public class WakeHistory {
     /** 出门时刻（USER_LEFT_HOME 事件写入，行为学习一期只积累不消费）。 */
     private Instant leftHomeAt;
 
+    /** 出门事件来源（MANUAL/WIFI_AUTO/UNKNOWN，与 leftHomeAt 成对 first-write-wins）。 */
+    private String leftHomeSource;
+
     /** 到达目的地时刻（USER_ARRIVED 事件写入；null=未到达/未启用）。 */
     private Instant arrivedAt;
+
+    /** 到达事件来源（MANUAL/WIFI_AUTO/UNKNOWN，与 arrivedAt 成对 first-write-wins）。 */
+    private String arrivedSource;
 
     private int snoozeCount = 0;
 
@@ -48,6 +54,15 @@ public class WakeHistory {
      * 整段挤掉，与估计算法"贪睡计入起床延迟"的建模语义相反（见 WakeLatencyEstimator 注释）。
      */
     public void applyDeviceEvent(String type, Instant occurredAt, Instant targetAt) {
+        applyDeviceEvent(type, occurredAt, targetAt, null);
+    }
+
+    /**
+     * 带来源的事件迁移：source 仅对出门/到达事件有意义（MANUAL/WIFI_AUTO/UNKNOWN），
+     * 与对应时间戳成对首次写入；空/未提供规范化为 UNKNOWN。
+     */
+    public void applyDeviceEvent(String type, Instant occurredAt, Instant targetAt, String source) {
+        String normalized = normalizeSource(source);
         switch (type) {
             case "ALARM_FIRED" -> {
                 if (triggeredAt == null) {
@@ -72,19 +87,28 @@ public class WakeHistory {
                 outcome = occurredAt.isAfter(targetAt) ? "LATE" : "SUCCESS";
             }
             case "USER_LEFT_HOME" -> {
-                // 字段级幂等：重放/重复上报只记第一次出门时刻
+                // 字段级幂等：重放/重复上报只记第一次出门时刻（来源与之成对）
                 if (leftHomeAt == null) {
                     leftHomeAt = occurredAt;
+                    leftHomeSource = normalized;
                 }
             }
             case "USER_ARRIVED" -> {
                 // 字段级幂等：重放/重复上报只记第一次到达时刻（同 USER_LEFT_HOME 语义）
                 if (arrivedAt == null) {
                     arrivedAt = occurredAt;
+                    arrivedSource = normalized;
                 }
             }
             default -> { /* 未知事件由调用方记日志，这里不动状态 */ }
         }
+    }
+
+    private static String normalizeSource(String source) {
+        if (source == null || source.isBlank()) {
+            return "UNKNOWN";
+        }
+        return source.trim();
     }
 
     public String getId() { return id; }
@@ -107,8 +131,12 @@ public class WakeHistory {
     public void setAckedAt(Instant ackedAt) { this.ackedAt = ackedAt; }
     public Instant getLeftHomeAt() { return leftHomeAt; }
     public void setLeftHomeAt(Instant leftHomeAt) { this.leftHomeAt = leftHomeAt; }
+    public String getLeftHomeSource() { return leftHomeSource; }
+    public void setLeftHomeSource(String leftHomeSource) { this.leftHomeSource = leftHomeSource; }
     public Instant getArrivedAt() { return arrivedAt; }
     public void setArrivedAt(Instant arrivedAt) { this.arrivedAt = arrivedAt; }
+    public String getArrivedSource() { return arrivedSource; }
+    public void setArrivedSource(String arrivedSource) { this.arrivedSource = arrivedSource; }
     public int getSnoozeCount() { return snoozeCount; }
     public void setSnoozeCount(int snoozeCount) { this.snoozeCount = snoozeCount; }
     public String getOutcome() { return outcome; }

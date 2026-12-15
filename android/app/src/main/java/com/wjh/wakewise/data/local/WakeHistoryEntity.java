@@ -42,6 +42,11 @@ public class WakeHistoryEntity {
     /** 到达目的地时刻（USER_ARRIVED，WiFi 判到达；null=未到达/未启用）。 */
     public Long arrivedAt;
 
+    /** 出门/到达事件来源（MANUAL/WIFI_AUTO/UNKNOWN），与对应时间戳成对首次写入。 */
+    public String leftHomeSource;
+
+    public String arrivedSource;
+
     public int snoozeCount;
 
     /** SUCCESS / LATE / UNKNOWN */

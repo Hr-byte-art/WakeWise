@@ -373,6 +373,46 @@ public class OfflineDecisionOrchestratorTest {
     }
 
     @Test
+    public void eventSourceIsPersistedAndPairedWithFirstTimestamp() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plus(Duration.ofMinutes(40));
+        orchestrator.recordDeviceEvent("src-evt-1", planId, "ALARM_DISMISSED",
+                NOW.plus(Duration.ofMinutes(3)).toString());
+        orchestrator.recordDeviceEvent("src-evt-2", planId, "USER_LEFT_HOME",
+                NOW.plus(Duration.ofMinutes(13)).toString(), "MANUAL");
+        // 不同来源的重复出门事件：首次时间戳与来源成对保留
+        orchestrator.recordDeviceEvent("src-evt-3", planId, "USER_LEFT_HOME",
+                NOW.plus(Duration.ofMinutes(20)).toString(), "WIFI_AUTO");
+
+        WakeHistory h = store.wakeHistoriesByPlan.get(planId);
+        assertThat(h.getLeftHomeSource()).isEqualTo("MANUAL");
+        assertThat(h.getLeftHomeAt()).isEqualTo(NOW.plus(Duration.ofMinutes(13)));
+        assertThat(store.eventSources.get("src-evt-2")).isEqualTo("MANUAL");
+        assertThat(store.eventSources.get("src-evt-3")).isEqualTo("WIFI_AUTO");
+    }
+
+    @Test
+    public void missingSourceDefaultsToUnknownOnEventAndHistory() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plus(Duration.ofMinutes(40));
+        orchestrator.recordDeviceEvent("unk-evt-1", planId, "ALARM_DISMISSED",
+                NOW.plus(Duration.ofMinutes(3)).toString());
+        // 旧签名（无来源）出门
+        orchestrator.recordDeviceEvent("unk-evt-2", planId, "USER_LEFT_HOME",
+                NOW.plus(Duration.ofMinutes(13)).toString());
+
+        WakeHistory h = store.wakeHistoriesByPlan.get(planId);
+        assertThat(h.getLeftHomeSource()).isEqualTo("UNKNOWN");
+        assertThat(store.eventSources.get("unk-evt-2")).isEqualTo("UNKNOWN");
+    }
+
+    @Test
     public void commuteCalibrationIsSegmentedPerAlarm() {
         // 两个闹钟不同目的地：alarm-1 实际通勤 80 分（设定 40 → 比率 2.0），alarm-2 实际 20 分（比率 0.5）
         Alarm a1 = arriveByAlarm();
@@ -633,6 +673,7 @@ public class OfflineDecisionOrchestratorTest {
         final Map<String, WakeHistory> wakeHistories = new LinkedHashMap<>();
         final Map<String, WakeHistory> wakeHistoriesByPlan = new LinkedHashMap<>();
         final Map<String, String> events = new LinkedHashMap<>();
+        final Map<String, String> eventSources = new LinkedHashMap<>();
         final Map<String, OfflineDecisionOrchestrator.Store.BehaviorRow> behavior = new HashMap<>();
         final Map<String, Instant> nextTriggerByAlarm = new HashMap<>();
         int behaviorInserts = 0;
@@ -791,6 +832,13 @@ public class OfflineDecisionOrchestratorTest {
         public void insertEvent(String eventId, String planId, String type,
                                  Instant occurredAt, Instant receivedAt) {
             events.put(eventId, type);
+        }
+
+        @Override
+        public void insertEvent(String eventId, String planId, String type,
+                                 Instant occurredAt, Instant receivedAt, String source) {
+            events.put(eventId, type);
+            eventSources.put(eventId, source == null || source.isBlank() ? "UNKNOWN" : source.trim());
         }
 
         @Override

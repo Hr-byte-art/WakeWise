@@ -30,4 +30,7 @@ public class DeviceEventEntity {
     public Long occurredAt;
 
     public long receivedAt;
+
+    /** MANUAL / WIFI_AUTO / UNKNOWN（v14 前旧行迁移回填 UNKNOWN）。 */
+    public String source;
 }

@@ -354,6 +354,12 @@ public class OfflineDecisionOrchestrator {
      * 校准在事务外重算——失败只影响下次评估的先验，绝不影响事件链路。
      */
     public void recordDeviceEvent(String eventId, String planId, String type, String occurredAtText) {
+        recordDeviceEvent(eventId, planId, type, occurredAtText, null);
+    }
+
+    /** 带来源版本：source 仅出门/到达事件消费（成对 first-write-wins），其余事件忽略。 */
+    public void recordDeviceEvent(String eventId, String planId, String type,
+                                  String occurredAtText, String source) {
         if (store.eventExists(eventId)) {
             return; // outbox 重放/重试的重复事件幂等跳过
         }
@@ -377,13 +383,13 @@ public class OfflineDecisionOrchestrator {
         Instant occurredAt = sanitized.sanitized();
         switch (type) {
             case "ALARM_FIRED", "ALARM_SNOOZED", "ALARM_ACKED", "USER_LEFT_HOME", "USER_ARRIVED" ->
-                    wakeHistory.applyDeviceEvent(type, occurredAt, history.targetAt());
+                    wakeHistory.applyDeviceEvent(type, occurredAt, history.targetAt(), source);
             case "ALARM_DISMISSED" -> {
-                wakeHistory.applyDeviceEvent(type, occurredAt, history.targetAt());
+                wakeHistory.applyDeviceEvent(type, occurredAt, history.targetAt(), source);
                 store.updatePlanStatus(planId, "EXECUTED", now);
             }
             default -> {
-                store.insertEvent(eventId, planId, type, occurredAt, now);
+                store.insertEvent(eventId, planId, type, occurredAt, now, source);
                 return; // 未知事件：只落流水，不动状态
             }
         }
@@ -392,7 +398,7 @@ public class OfflineDecisionOrchestrator {
         } else {
             store.updateWakeHistory(wakeHistory);
         }
-        store.insertEvent(eventId, planId, type, occurredAt, now);
+        store.insertEvent(eventId, planId, type, occurredAt, now, source);
 
         // 校准在事件链路之外：任何失败都不影响事件已落库的事实
         try {
@@ -659,6 +665,10 @@ public class OfflineDecisionOrchestrator {
         boolean eventExists(String eventId);
 
         void insertEvent(String eventId, String planId, String type, Instant occurredAt, Instant receivedAt);
+
+        /** 带来源的事件落库（来源随事件持久化）。 */
+        void insertEvent(String eventId, String planId, String type, Instant occurredAt, Instant receivedAt,
+                         String source);
 
         record BehaviorRow(String featureKey, double estimate, double variance,
                            int sampleCount, String algorithmVersion) {
