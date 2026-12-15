@@ -425,6 +425,35 @@ public class OfflineDecisionOrchestratorTest {
     }
 
     @Test
+    public void recalibrationFailureDoesNotRollBackOrThrowEventCommit() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plus(Duration.ofMinutes(40));
+        // 先正常提交 DISMISSED 事件（计划 EXECUTED、历史就位）
+        report("fail-evt-1", planId, "ALARM_DISMISSED",
+                NOW.plus(Duration.ofMinutes(3)).toString());
+
+        // 注入校准侧故障：LEFT_HOME 触发的 prep 重算查询抛异常
+        store.failRecentPrepSamples = true;
+        // 事件照常提交（校准异常不外抛、不回滚），事件流水与出门时刻均已落库
+        report("fail-evt-2", planId, "USER_LEFT_HOME",
+                NOW.plus(Duration.ofMinutes(13)).toString());
+
+        assertThat(store.events).containsKey("fail-evt-2");
+        assertThat(store.wakeHistoriesByPlan.get(planId).getLeftHomeAt()).isNotNull();
+
+        store.failRecentPrepSamples = false;
+        // 校准失败不落脏数据：故障期间未写入；下一个有效事件触发重算恢复正常
+        assertThat(store.behavior.get("PREP_DURATION")).isNull();
+        WakeHistory fix = store.wakeHistoriesByPlan.get(planId);
+        fix.setLeftHomeAt(fix.getLeftHomeAt().plusSeconds(60)); // 制造新出门样本驱动重算
+        orchestrator.recalibrateAfterCommit("USER_LEFT_HOME");
+        assertThat(store.behavior.get("PREP_DURATION")).isNotNull();
+    }
+
+    @Test
     public void duplicateEventDoesNotTriggerRecalibration() {
         Alarm alarm = arriveByAlarm();
         saveRule(alarm, 1);
@@ -722,6 +751,8 @@ public class OfflineDecisionOrchestratorTest {
         final Map<String, OfflineDecisionOrchestrator.Store.BehaviorRow> behavior = new HashMap<>();
         final Map<String, Instant> nextTriggerByAlarm = new HashMap<>();
         int behaviorInserts = 0;
+        /** 校准故障注入开关：模拟 Room 读样本抛异常（校准失败不回滚事件的测试用）。 */
+        boolean failRecentPrepSamples = false;
 
         @Override
         public OfflineDecisionOrchestrator.PlanRow findPlanByPlanId(String planId) {
@@ -839,6 +870,9 @@ public class OfflineDecisionOrchestratorTest {
 
         @Override
         public List<WakeHistory> recentPrepSamples(int limit) {
+            if (failRecentPrepSamples) {
+                throw new IllegalStateException("injected calibration failure");
+            }
             return wakeHistoriesByPlan.values().stream()
                     .filter(h -> h.getDismissedAt() != null && h.getLeftHomeAt() != null)
                     .filter(h -> h.getPrepConfiguredMin() != null && h.getPrepConfiguredMin() > 0)

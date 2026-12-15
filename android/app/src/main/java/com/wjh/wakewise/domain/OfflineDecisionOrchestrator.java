@@ -413,7 +413,7 @@ public class OfflineDecisionOrchestrator {
         try {
             recalibrate(eventType);
         } catch (Exception ignored) {
-            // 校准失败不影响事件链路
+            // 校准失败不影响已提交事件（"AI 可以失败，闹钟不能"），等下一个有效事件再重算
         }
     }
 
