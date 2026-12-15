@@ -144,6 +144,20 @@ public class DecisionEngineTest {
     }
 
     @Test
+    public void belowThresholdSampleCountIsNotAnnotatedAsCalibrated() {
+        WeatherRisk clear = new WeatherRisk(true, WeatherRisk.LEVEL_NONE, 0.02, 0, 26, 0, null, 0.95);
+        // 样本数 <5：不应标 +CAL（先验未个性化生效）
+        WakePlan four = engine.evaluate(alarm(Alarm.TravelMode.TRANSIT), rule(40), user(), clear, target, null,
+                new DecisionEngine.BehavioralPriors(4, 8, 4));
+        // 样本数 =5：达标标记
+        WakePlan five = engine.evaluate(alarm(Alarm.TravelMode.TRANSIT), rule(40), user(), clear, target, null,
+                new DecisionEngine.BehavioralPriors(4, 8, 5));
+
+        assertThat(four.modelVersion()).isEqualTo("QUANTILE_V1");
+        assertThat(five.modelVersion()).isEqualTo("QUANTILE_V1+CAL(n=5)");
+    }
+
+    @Test
     public void leaveByUsesCalibratedPriors() {
         AlarmRule rule = rule(40);
         Instant wake = Instant.parse("2026-08-03T23:00:00Z");

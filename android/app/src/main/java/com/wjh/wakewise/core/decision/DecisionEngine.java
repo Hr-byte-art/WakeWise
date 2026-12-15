@@ -86,6 +86,13 @@ public class DecisionEngine {
     private static final int GRID_MINUTES = 5;
     private static final int HARD_FLOOR_BEFORE_TARGET_MIN = 15;
 
+    /**
+     * modelVersion 标注门槛 = 个性化校准实际生效的最少样本数（与编排器
+     * BehaviorConfig 的 minSamples 一致）。低于门槛时 priors 的样本数
+     * 只代表"已有原始样本"，不代表个性化参数生效，不冒充 +CAL/+PREP/+COMMUTE 标记。
+     */
+    public static final int CALIBRATION_MIN_SAMPLES = 5;
+
     private final double bufferBalanced;
     private final double bufferConservative;
     private final double bufferSleepFirst;
@@ -224,13 +231,13 @@ public class DecisionEngine {
         }
 
         String modelVersion = MODEL_VERSION;
-        if (priors.sampleCount() > 0) {
+        if (priors.sampleCount() >= CALIBRATION_MIN_SAMPLES) {
             modelVersion += "+CAL(n=" + priors.sampleCount() + ")";
         }
-        if (priors.prepSampleCount() > 0) {
+        if (priors.prepSampleCount() >= CALIBRATION_MIN_SAMPLES) {
             modelVersion += "+PREP(n=" + priors.prepSampleCount() + ")";
         }
-        if (priors.commuteSampleCount() > 0) {
+        if (priors.commuteSampleCount() >= CALIBRATION_MIN_SAMPLES) {
             modelVersion += "+COMMUTE(n=" + priors.commuteSampleCount() + ")";
         }
         if (realTravel) {

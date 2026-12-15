@@ -554,9 +554,13 @@ public class OfflineDecisionOrchestrator {
      */
     public DecisionEngine.BehavioralPriors priorsFor(String alarmId) {
         Store.BehaviorRow wakeRow = store.findBehaviorLearning("WAKE_LATENCY");
+        // wake 同样有样本门槛：不足时 estimate 虽已是先验值，但 sampleCount 会流入
+        // modelVersion 标记（+CAL(n<N) 冒充已生效），故未达门槛一律回 DEFAULTS
         DecisionEngine.BehavioralPriors wake = wakeRow == null
                 ? DecisionEngine.BehavioralPriors.DEFAULTS
-                : toWakePriors(wakeRow).orElse(DecisionEngine.BehavioralPriors.DEFAULTS);
+                : toWakePriors(wakeRow)
+                        .filter(p -> p.sampleCount() >= behaviorConfig.minSamples())
+                        .orElse(DecisionEngine.BehavioralPriors.DEFAULTS);
 
         Store.BehaviorRow prepRow = store.findBehaviorLearning("PREP_DURATION");
         // prep 另加样本数门槛：不足即用默认比率 1.0/1.25（冷启动零感知的结构性保证）
