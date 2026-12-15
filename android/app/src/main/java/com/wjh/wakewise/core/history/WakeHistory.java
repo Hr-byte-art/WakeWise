@@ -16,6 +16,11 @@ public class WakeHistory {
 
     private Instant scheduledAt;
 
+    /** 计划创建时的准备/通勤分钟设置快照；旧历史记录可为空。 */
+    private Integer prepConfiguredMin;
+
+    private Integer commuteConfiguredMin;
+
     private Instant triggeredAt;
 
     private Instant dismissedAt;
@@ -90,6 +95,10 @@ public class WakeHistory {
     public void setPlanId(String planId) { this.planId = planId; }
     public Instant getScheduledAt() { return scheduledAt; }
     public void setScheduledAt(Instant scheduledAt) { this.scheduledAt = scheduledAt; }
+    public Integer getPrepConfiguredMin() { return prepConfiguredMin; }
+    public void setPrepConfiguredMin(Integer prepConfiguredMin) { this.prepConfiguredMin = prepConfiguredMin; }
+    public Integer getCommuteConfiguredMin() { return commuteConfiguredMin; }
+    public void setCommuteConfiguredMin(Integer commuteConfiguredMin) { this.commuteConfiguredMin = commuteConfiguredMin; }
     public Instant getTriggeredAt() { return triggeredAt; }
     public void setTriggeredAt(Instant triggeredAt) { this.triggeredAt = triggeredAt; }
     public Instant getDismissedAt() { return dismissedAt; }

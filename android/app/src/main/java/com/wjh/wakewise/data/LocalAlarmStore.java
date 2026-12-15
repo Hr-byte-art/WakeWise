@@ -15,6 +15,7 @@ import androidx.room.RoomDatabase;
  * version 9：新增衣橱单品表与穿搭反馈表（手动录入，无照片）。
  * version 12：新增高德实况天气快照表（live_weather_snapshot，30 分钟 TTL）。
  * version 13：alarms 新增 holidayAware 列 + 新增 holiday_cache 节假日缓存表。
+ * version 14：计划与睡眠记录增加准备/通勤设置快照。
  * v13 起对加列/加表类变更用显式 Migration（非破坏，保用户已布防闹钟）；
  * Migration 之外的失败仍回落破坏兜底。
  */
@@ -31,7 +32,7 @@ import androidx.room.RoomDatabase;
         com.wjh.wakewise.data.local.WardrobeEntities.OutfitFeedbackEntity.class,
         com.wjh.wakewise.data.local.LiveWeatherSnapshotEntity.class,
         com.wjh.wakewise.data.local.HolidayCacheEntity.class},
-        version = 13, exportSchema = false)
+        version = 14, exportSchema = false)
 public abstract class LocalAlarmStore extends RoomDatabase {
 
     private static volatile LocalAlarmStore instance;
@@ -75,13 +76,25 @@ public abstract class LocalAlarmStore extends RoomDatabase {
                 }
             };
 
+    /** v13→v14：决策计划与睡眠记录增加可空的准备/通勤设置快照。 */
+    static final androidx.room.migration.Migration MIGRATION_13_14 =
+            new androidx.room.migration.Migration(13, 14) {
+                @Override
+                public void migrate(@androidx.annotation.NonNull androidx.sqlite.db.SupportSQLiteDatabase db) {
+                    db.execSQL("ALTER TABLE decision_history ADD COLUMN prepConfiguredMin INTEGER");
+                    db.execSQL("ALTER TABLE decision_history ADD COLUMN commuteConfiguredMin INTEGER");
+                    db.execSQL("ALTER TABLE wake_history ADD COLUMN prepConfiguredMin INTEGER");
+                    db.execSQL("ALTER TABLE wake_history ADD COLUMN commuteConfiguredMin INTEGER");
+                }
+            };
+
     public static LocalAlarmStore get(Context context) {
         if (instance == null) {
             synchronized (LocalAlarmStore.class) {
                 if (instance == null) {
                     instance = Room.databaseBuilder(context.getApplicationContext(),
                                     LocalAlarmStore.class, "wakewise.db")
-                            .addMigrations(MIGRATION_12_13)
+                            .addMigrations(MIGRATION_12_13, MIGRATION_13_14)
                             .fallbackToDestructiveMigration()
                             .build();
                 }

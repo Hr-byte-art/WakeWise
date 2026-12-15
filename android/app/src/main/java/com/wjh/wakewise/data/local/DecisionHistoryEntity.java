@@ -32,6 +32,11 @@ public class DecisionHistoryEntity {
 
     public long targetAt;
 
+    /** 本计划创建时的准备/通勤分钟设定快照；null 表示旧计划或该设定不可用。 */
+    public Integer prepConfiguredMin;
+
+    public Integer commuteConfiguredMin;
+
     /** 实际生效时刻（epochMillis，null 表示未生效）。 */
     public Long effectiveAt;
 

@@ -240,7 +240,7 @@ public class RoomStore implements OfflineDecisionOrchestrator.Store {
                 e.lateProbabilityBefore, e.lateProbabilityAfter, e.riskScore, e.confidence,
                 e.factorContributionJson, e.reasonCode, e.explanation,
                 e.modelVersion, e.triggerType,
-                Instant.ofEpochMilli(e.createdAt));
+                Instant.ofEpochMilli(e.createdAt), e.prepConfiguredMin, e.commuteConfiguredMin);
     }
 
     private DecisionHistoryEntity toEntity(OfflineDecisionOrchestrator.PlanRow plan) {
@@ -251,6 +251,8 @@ public class RoomStore implements OfflineDecisionOrchestrator.Store {
         e.baselineAt = plan.baselineAt().toEpochMilli();
         e.recommendedAt = plan.recommendedAt().toEpochMilli();
         e.targetAt = plan.targetAt().toEpochMilli();
+        e.prepConfiguredMin = plan.prepConfiguredMin();
+        e.commuteConfiguredMin = plan.commuteConfiguredMin();
         e.effectiveAt = plan.effectiveAt() == null ? null : plan.effectiveAt().toEpochMilli();
         e.status = plan.status();
         e.deltaMinutes = plan.deltaMinutes();

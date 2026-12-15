@@ -20,17 +20,17 @@ public interface WakeHistoryDao {
 
     /** 行为学习样本（准备时长）：最近 N 条 dismissed/leftHome 齐备的记录。 */
     @Query("SELECT * FROM wake_history WHERE dismissedAt IS NOT NULL AND leftHomeAt IS NOT NULL " +
-            "ORDER BY scheduledAt DESC LIMIT :limit")
+            "AND prepConfiguredMin > 0 ORDER BY scheduledAt DESC LIMIT :limit")
     List<WakeHistoryEntity> recentPrepSamples(int limit);
 
     /** 行为学习样本（通勤时长）：最近 N 条 leftHome/arrived 齐备的记录。 */
     @Query("SELECT * FROM wake_history WHERE leftHomeAt IS NOT NULL AND arrivedAt IS NOT NULL " +
-            "ORDER BY scheduledAt DESC LIMIT :limit")
+            "AND commuteConfiguredMin > 0 ORDER BY scheduledAt DESC LIMIT :limit")
     List<WakeHistoryEntity> recentCommuteSamples(int limit);
 
     /** 某闹钟的通勤样本（按闹钟分段学习用）。 */
     @Query("SELECT * FROM wake_history WHERE alarmId = :alarmId " +
-            "AND leftHomeAt IS NOT NULL AND arrivedAt IS NOT NULL " +
+            "AND leftHomeAt IS NOT NULL AND arrivedAt IS NOT NULL AND commuteConfiguredMin > 0 " +
             "ORDER BY scheduledAt DESC LIMIT :limit")
     List<WakeHistoryEntity> recentCommuteSamplesForAlarm(String alarmId, int limit);
 

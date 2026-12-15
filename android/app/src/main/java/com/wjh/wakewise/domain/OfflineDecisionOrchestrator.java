@@ -113,7 +113,20 @@ public class OfflineDecisionOrchestrator {
                           double lateProbabilityBefore, double lateProbabilityAfter,
                           double riskScore, double confidence,
                           String factorContributionJson, String reasonCode, String explanation,
-                          String modelVersion, String triggerType, Instant createdAt) {
+                          String modelVersion, String triggerType, Instant createdAt,
+                          Integer prepConfiguredMin, Integer commuteConfiguredMin) {
+        public PlanRow(String id, String planId, String alarmId,
+                       Instant baselineAt, Instant recommendedAt, Instant targetAt, Instant effectiveAt,
+                       String status, int deltaMinutes,
+                       double lateProbabilityBefore, double lateProbabilityAfter,
+                       double riskScore, double confidence,
+                       String factorContributionJson, String reasonCode, String explanation,
+                       String modelVersion, String triggerType, Instant createdAt) {
+            this(id, planId, alarmId, baselineAt, recommendedAt, targetAt, effectiveAt, status, deltaMinutes,
+                    lateProbabilityBefore, lateProbabilityAfter, riskScore, confidence,
+                    factorContributionJson, reasonCode, explanation, modelVersion, triggerType, createdAt,
+                    null, null);
+        }
     }
 
     /** 下一次发生时刻（三处 nextOccurrence 共用形态）：工作日语义 + 缓存 overrides 注入。 */
@@ -159,7 +172,7 @@ public class OfflineDecisionOrchestrator {
                 computed.lateProbabilityBefore(), computed.lateProbabilityAfter(),
                 computed.riskScore(), computed.confidence(),
                 store.factorsJson(computed), computed.reasonCode(), computed.explanation(),
-                computed.modelVersion(), trigger, now);
+                computed.modelVersion(), trigger, now, rule.getPrepDurationMin(), rule.getCommuteMinutes());
         store.insertPlan(history);
 
         if (computed.deltaMinutes() != 0) {
@@ -219,11 +232,14 @@ public class OfflineDecisionOrchestrator {
                         DecisionEngine.MODEL_VERSION),
                 alarm, zone, weather, llmEndpoint);
 
+        AlarmRule rule = store.findRuleByAlarmId(alarm.getId());
         PlanRow history = new PlanRow(com.wjh.wakewise.core.common.Ids.newId(),
                 com.wjh.wakewise.core.common.Ids.newId(), alarm.getId(),
                 wakeAt, wakeAt, wakeAt, now, "DISPATCHING",
                 0, 0.0, 0.0, 0.0, confidence,
-                "[]", "KEEP_BASELINE", explanation, DecisionEngine.MODEL_VERSION, trigger, now);
+                "[]", "KEEP_BASELINE", explanation, DecisionEngine.MODEL_VERSION, trigger, now,
+                rule == null ? null : rule.getPrepDurationMin(),
+                rule == null ? null : rule.getCommuteMinutes());
         store.insertPlan(history);
 
         // 固定闹钟：直接刷新下一次触发时间，无需 ARM 流程
@@ -293,7 +309,8 @@ public class OfflineDecisionOrchestrator {
                 0, history.lateProbabilityBefore(), history.lateProbabilityBefore(),
                 history.riskScore(), history.confidence(),
                 "[]", "USER_REVERT", "已按你的要求恢复原计划。",
-                DecisionEngine.MODEL_VERSION, "USER_REVERT", now);
+                DecisionEngine.MODEL_VERSION, "USER_REVERT", now,
+                history.prepConfiguredMin(), history.commuteConfiguredMin());
         store.insertPlan(restore);
         notifier.planReverted(restore.planId(), "已恢复原计划", restore.explanation());
         return restore;
@@ -348,6 +365,8 @@ public class OfflineDecisionOrchestrator {
             wakeHistory.setAlarmId(history.alarmId());
             wakeHistory.setPlanId(history.planId());
             wakeHistory.setScheduledAt(history.recommendedAt());
+            wakeHistory.setPrepConfiguredMin(history.prepConfiguredMin());
+            wakeHistory.setCommuteConfiguredMin(history.commuteConfiguredMin());
             created = true;
         }
         Instant now = clock.now();
@@ -415,36 +434,31 @@ public class OfflineDecisionOrchestrator {
                 store.recentCommuteSamples(behaviorConfig.commuteMaxSamples());
         java.util.Set<String> alarmIds = new java.util.LinkedHashSet<>();
         for (com.wjh.wakewise.core.history.WakeHistory h : all) {
-            if (h.getAlarmId() != null && h.getLeftHomeAt() != null && h.getArrivedAt() != null
-                    && h.getLeftHomeAt().isBefore(h.getArrivedAt())) {
+            if (h.getAlarmId() != null && h.getCommuteConfiguredMin() != null
+                    && h.getCommuteConfiguredMin() > 0 && h.getLeftHomeAt() != null
+                    && h.getArrivedAt() != null && h.getLeftHomeAt().isBefore(h.getArrivedAt())) {
                 alarmIds.add(h.getAlarmId());
             }
         }
         for (String alarmId : alarmIds) {
-            AlarmRule rule = store.findRuleByAlarmId(alarmId);
-            if (rule == null || rule.getCommuteMinutes() <= 0) {
-                continue; // 无通勤语义的闹钟（手填 0）不参与
-            }
-            recalibrateCommuteDurationForAlarm(alarmId, rule.getCommuteMinutes());
+            recalibrateCommuteDurationForAlarm(alarmId);
         }
     }
 
-    /** 单闹钟的通勤比率重算与分段 upsert（抽出来便于按闹钟直接驱动与测试）。 */
-    void recalibrateCommuteDurationForAlarm(String alarmId, int configuredCommuteMin) {
-        if (configuredCommuteMin <= 0) {
-            return;
-        }
+    /** 单闹钟的通勤比率重算与分段 upsert；每条历史使用自己的计划设置快照。 */
+    void recalibrateCommuteDurationForAlarm(String alarmId) {
         List<com.wjh.wakewise.core.history.WakeHistory> histories =
                 store.recentCommuteSamplesForAlarm(alarmId, behaviorConfig.commuteMaxSamples());
         List<CommuteDurationEstimator.Sample> samples = new java.util.ArrayList<>();
         for (com.wjh.wakewise.core.history.WakeHistory h : histories) {
             if (h.getLeftHomeAt() == null || h.getArrivedAt() == null
-                    || !h.getLeftHomeAt().isBefore(h.getArrivedAt())) {
+                    || !h.getLeftHomeAt().isBefore(h.getArrivedAt())
+                    || h.getCommuteConfiguredMin() == null || h.getCommuteConfiguredMin() <= 0) {
                 continue;
             }
             samples.add(new CommuteDurationEstimator.Sample(h.getScheduledAt(),
                     Duration.between(h.getLeftHomeAt(), h.getArrivedAt()).toSeconds() / 60.0,
-                    configuredCommuteMin));
+                    h.getCommuteConfiguredMin()));
         }
         CommuteDurationEstimator.Estimate estimate = CommuteDurationEstimator.estimate(samples,
                 behaviorConfig.commuteMinSamples(), behaviorConfig.commuteMaxSamples(),
@@ -491,26 +505,20 @@ public class OfflineDecisionOrchestrator {
                 lastSampleAt, WakeLatencyEstimator.ALGORITHM_VERSION);
     }
 
-    /** 重算准备时长比率并 upsert（比率按各闹钟当前设定折算）。 */
+    /** 重算准备时长比率并 upsert（每条样本使用计划创建时保存的设置快照）。 */
     public void recalibratePrepDuration() {
         List<com.wjh.wakewise.core.history.WakeHistory> histories =
                 store.recentPrepSamples(behaviorConfig.maxSamples());
-        java.util.Map<String, Integer> prepByAlarm = new java.util.HashMap<>();
         List<PrepDurationEstimator.Sample> samples = new java.util.ArrayList<>();
         for (com.wjh.wakewise.core.history.WakeHistory h : histories) {
-            if (!h.getLeftHomeAt().isAfter(h.getDismissedAt())) {
-                continue;
-            }
-            Integer configured = prepByAlarm.computeIfAbsent(h.getAlarmId(), alarmId -> {
-                AlarmRule rule = store.findRuleByAlarmId(alarmId);
-                return rule == null ? null : rule.getPrepDurationMin();
-            });
-            if (configured == null) {
+            if (h.getDismissedAt() == null || h.getLeftHomeAt() == null
+                    || !h.getLeftHomeAt().isAfter(h.getDismissedAt())
+                    || h.getPrepConfiguredMin() == null || h.getPrepConfiguredMin() <= 0) {
                 continue;
             }
             samples.add(new PrepDurationEstimator.Sample(h.getScheduledAt(),
                     Duration.between(h.getDismissedAt(), h.getLeftHomeAt()).toSeconds() / 60.0,
-                    configured));
+                    h.getPrepConfiguredMin()));
         }
         PrepDurationEstimator.Estimate estimate = PrepDurationEstimator.estimate(samples,
                 behaviorConfig.prepMinSamples(), behaviorConfig.prepMaxSamples(),

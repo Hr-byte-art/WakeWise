@@ -322,6 +322,57 @@ public class OfflineDecisionOrchestratorTest {
     }
 
     @Test
+    public void prepAndCommuteCalibrationUseSettingsCapturedByEachPlan() {
+        Alarm alarm = arriveByAlarm();
+        double expectedPrepRatio = (5 * (10.0 / 30.0) + 5) / 10.0;
+        double expectedCommuteRatio = (5 * (20.0 / 40.0) + 5) / 10.0;
+
+        for (int i = 0; i < 5; i++) {
+            clock.now = NOW.plus(Duration.ofDays(i));
+            saveRule(alarm, 1);
+            String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+            // 计划建立后修改规则；历史样本仍须使用本计划创建时的 30/40 分钟设定。
+            AlarmRule changedRule = store.rules.get(alarm.getId());
+            changedRule.setPrepDurationMin(60);
+            changedRule.setCommuteMinutes(80);
+
+            Instant firedAt = clock.now;
+            clock.now = firedAt.plus(Duration.ofMinutes(40));
+            orchestrator.recordDeviceEvent("snapshot-dismiss-" + i, planId,
+                    "ALARM_DISMISSED", firedAt.plus(Duration.ofMinutes(3)).toString());
+            orchestrator.recordDeviceEvent("snapshot-left-" + i, planId,
+                    "USER_LEFT_HOME", firedAt.plus(Duration.ofMinutes(13)).toString());
+            orchestrator.recordDeviceEvent("snapshot-arrived-" + i, planId,
+                    "USER_ARRIVED", firedAt.plus(Duration.ofMinutes(33)).toString());
+        }
+
+        assertThat(store.behavior.get("PREP_DURATION").estimate()).isEqualTo(expectedPrepRatio);
+        assertThat(store.behavior.get("ALARM:alarm-1|COMMUTE_DURATION").estimate())
+                .isEqualTo(expectedCommuteRatio);
+    }
+
+    @Test
+    public void legacyHistoriesWithoutSettingSnapshotsAreExcludedFromRatioLearning() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        WakeHistory legacy = new WakeHistory();
+        legacy.setPlanId("legacy-plan");
+        legacy.setAlarmId(alarm.getId());
+        legacy.setScheduledAt(NOW);
+        legacy.setDismissedAt(NOW);
+        legacy.setLeftHomeAt(NOW.plus(Duration.ofMinutes(8)));
+        legacy.setArrivedAt(NOW.plus(Duration.ofMinutes(28)));
+        store.wakeHistoriesByPlan.put(legacy.getPlanId(), legacy);
+
+        orchestrator.recalibratePrepDuration();
+        orchestrator.recalibrateCommuteDuration();
+
+        assertThat(store.behavior.get("PREP_DURATION").sampleCount()).isZero();
+        assertThat(store.behavior.get("ALARM:alarm-1|COMMUTE_DURATION")).isNull();
+    }
+
+    @Test
     public void commuteCalibrationIsSegmentedPerAlarm() {
         // 两个闹钟不同目的地：alarm-1 实际通勤 80 分（设定 40 → 比率 2.0），alarm-2 实际 20 分（比率 0.5）
         Alarm a1 = arriveByAlarm();
@@ -647,7 +698,8 @@ public class OfflineDecisionOrchestratorTest {
                         old.baselineAt(), old.recommendedAt(), old.targetAt(), old.effectiveAt(),
                         status, old.deltaMinutes(), old.lateProbabilityBefore(), old.lateProbabilityAfter(),
                         old.riskScore(), old.confidence(), old.factorContributionJson(), old.reasonCode(),
-                        old.explanation(), old.modelVersion(), old.triggerType(), now));
+                        old.explanation(), old.modelVersion(), old.triggerType(), old.createdAt(),
+                        old.prepConfiguredMin(), old.commuteConfiguredMin()));
             }
         }
 
@@ -660,7 +712,8 @@ public class OfflineDecisionOrchestratorTest {
                         old.baselineAt(), old.recommendedAt(), old.targetAt(), effectiveAt,
                         status, old.deltaMinutes(), old.lateProbabilityBefore(), old.lateProbabilityAfter(),
                         old.riskScore(), old.confidence(), old.factorContributionJson(), old.reasonCode(),
-                        old.explanation(), old.modelVersion(), old.triggerType(), now));
+                        old.explanation(), old.modelVersion(), old.triggerType(), now,
+                        old.prepConfiguredMin(), old.commuteConfiguredMin()));
             }
         }
 
@@ -702,6 +755,7 @@ public class OfflineDecisionOrchestratorTest {
         public List<WakeHistory> recentPrepSamples(int limit) {
             return wakeHistoriesByPlan.values().stream()
                     .filter(h -> h.getDismissedAt() != null && h.getLeftHomeAt() != null)
+                    .filter(h -> h.getPrepConfiguredMin() != null && h.getPrepConfiguredMin() > 0)
                     .sorted(Comparator.comparing(WakeHistory::getScheduledAt).reversed())
                     .limit(limit)
                     .toList();
@@ -711,6 +765,7 @@ public class OfflineDecisionOrchestratorTest {
         public List<WakeHistory> recentCommuteSamples(int limit) {
             return wakeHistoriesByPlan.values().stream()
                     .filter(h -> h.getLeftHomeAt() != null && h.getArrivedAt() != null)
+                    .filter(h -> h.getCommuteConfiguredMin() != null && h.getCommuteConfiguredMin() > 0)
                     .sorted(Comparator.comparing(WakeHistory::getScheduledAt).reversed())
                     .limit(limit)
                     .toList();
@@ -721,6 +776,7 @@ public class OfflineDecisionOrchestratorTest {
             return wakeHistoriesByPlan.values().stream()
                     .filter(h -> java.util.Objects.equals(alarmId, h.getAlarmId()))
                     .filter(h -> h.getLeftHomeAt() != null && h.getArrivedAt() != null)
+                    .filter(h -> h.getCommuteConfiguredMin() != null && h.getCommuteConfiguredMin() > 0)
                     .sorted(Comparator.comparing(WakeHistory::getScheduledAt).reversed())
                     .limit(limit)
                     .toList();

@@ -108,6 +108,8 @@ public final class CoreMappers {
         e.alarmId = history.getAlarmId();
         e.planId = history.getPlanId();
         e.scheduledAt = history.getScheduledAt() == null ? 0L : history.getScheduledAt().toEpochMilli();
+        e.prepConfiguredMin = history.getPrepConfiguredMin();
+        e.commuteConfiguredMin = history.getCommuteConfiguredMin();
         e.triggeredAt = history.getTriggeredAt() == null ? null : history.getTriggeredAt().toEpochMilli();
         e.dismissedAt = history.getDismissedAt() == null ? null : history.getDismissedAt().toEpochMilli();
         e.ackedAt = history.getAckedAt() == null ? null : history.getAckedAt().toEpochMilli();
@@ -124,6 +126,8 @@ public final class CoreMappers {
         history.setAlarmId(e.alarmId);
         history.setPlanId(e.planId);
         history.setScheduledAt(e.scheduledAt == 0L ? null : Instant.ofEpochMilli(e.scheduledAt));
+        history.setPrepConfiguredMin(e.prepConfiguredMin);
+        history.setCommuteConfiguredMin(e.commuteConfiguredMin);
         history.setTriggeredAt(e.triggeredAt == null ? null : Instant.ofEpochMilli(e.triggeredAt));
         history.setDismissedAt(e.dismissedAt == null ? null : Instant.ofEpochMilli(e.dismissedAt));
         history.setAckedAt(e.ackedAt == null ? null : Instant.ofEpochMilli(e.ackedAt));

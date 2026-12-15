@@ -25,6 +25,11 @@ public class WakeHistoryEntity {
     /** 计划唤醒时刻（epochMillis）。 */
     public long scheduledAt;
 
+    /** 计划创建时的准备/通勤分钟设定快照，旧历史为空时不参与比率校准。 */
+    public Integer prepConfiguredMin;
+
+    public Integer commuteConfiguredMin;
+
     public Long triggeredAt;
 
     public Long dismissedAt;
