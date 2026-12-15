@@ -105,6 +105,18 @@ public class OfflineDecisionOrchestratorTest {
 
     // ------------------------------------------------------------------ 评估与状态机
 
+    /**
+     * 模拟 Wiring 的事务提交后校准形态：事件记录成功且需要校准时才在"事务外"重算。
+     * 断言校准结果的测试统一走此入口，与生产调用边界一致。
+     */
+    private boolean report(String eventId, String planId, String type, String occurredAt) {
+        if (orchestrator.recordDeviceEvent(eventId, planId, type, occurredAt)) {
+            orchestrator.recalibrateAfterCommit(type);
+            return true;
+        }
+        return false;
+    }
+
     @Test
     public void proposeThenConfirmThenAckWalksStateMachine() {
         Alarm alarm = arriveByAlarm();
@@ -293,7 +305,7 @@ public class OfflineDecisionOrchestratorTest {
         clock.now = NOW.plusSeconds(600); // 事件时刻：计划已存在 10 分钟
         orchestrator.recordDeviceEvent("evt-1", planId, "ALARM_FIRED", NOW.toString());
         // 关闭时刻比响铃晚 3 分钟
-        orchestrator.recordDeviceEvent("evt-2", planId, "ALARM_DISMISSED",
+        report("evt-2", planId, "ALARM_DISMISSED",
                 NOW.plusSeconds(180).toString());
 
         assertThat(store.plans.get(planId).status()).isEqualTo("EXECUTED");
@@ -311,8 +323,8 @@ public class OfflineDecisionOrchestratorTest {
         String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
 
         clock.now = NOW.plusSeconds(600); // 事件时刻：计划已存在 10 分钟
-        orchestrator.recordDeviceEvent("evt-1", planId, "ALARM_DISMISSED", NOW.toString());
-        orchestrator.recordDeviceEvent("evt-2", planId, "USER_LEFT_HOME", NOW.plusSeconds(480).toString());
+        report("evt-1", planId, "ALARM_DISMISSED", NOW.toString());
+        report("evt-2", planId, "USER_LEFT_HOME", NOW.plusSeconds(480).toString());
 
         // 关闭后 8 分钟出门 → 样本比率 8/30
         OfflineDecisionOrchestrator.Store.BehaviorRow row = store.behavior.get("PREP_DURATION");
@@ -339,11 +351,11 @@ public class OfflineDecisionOrchestratorTest {
 
             Instant firedAt = clock.now;
             clock.now = firedAt.plus(Duration.ofMinutes(40));
-            orchestrator.recordDeviceEvent("snapshot-dismiss-" + i, planId,
+            report("snapshot-dismiss-" + i, planId,
                     "ALARM_DISMISSED", firedAt.plus(Duration.ofMinutes(3)).toString());
-            orchestrator.recordDeviceEvent("snapshot-left-" + i, planId,
+            report("snapshot-left-" + i, planId,
                     "USER_LEFT_HOME", firedAt.plus(Duration.ofMinutes(13)).toString());
-            orchestrator.recordDeviceEvent("snapshot-arrived-" + i, planId,
+            report("snapshot-arrived-" + i, planId,
                     "USER_ARRIVED", firedAt.plus(Duration.ofMinutes(33)).toString());
         }
 
@@ -413,6 +425,39 @@ public class OfflineDecisionOrchestratorTest {
     }
 
     @Test
+    public void duplicateEventDoesNotTriggerRecalibration() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plus(Duration.ofMinutes(40));
+        store.behaviorInserts = 0;
+        orchestrator.recordDeviceEvent("dup-evt-1", planId, "ALARM_DISMISSED",
+                NOW.plus(Duration.ofMinutes(3)).toString());
+        int insertsAfterFirst = store.behaviorInserts;
+
+        // 重复 eventId：幂等跳过，不再次触发校准
+        orchestrator.recordDeviceEvent("dup-evt-1", planId, "ALARM_DISMISSED",
+                NOW.plus(Duration.ofMinutes(4)).toString());
+
+        assertThat(store.behaviorInserts).isEqualTo(insertsAfterFirst);
+    }
+
+    @Test
+    public void unknownEventSkipsRecalibration() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        String planId = orchestrator.evaluateAndPropose(alarm, user(), "NIGHTLY_PLAN").planId();
+
+        clock.now = NOW.plus(Duration.ofMinutes(40));
+        store.behaviorInserts = 0;
+        // 未知类型只落流水，不触发任何校准
+        orchestrator.recordDeviceEvent("unk-type-1", planId, "SOMETHING_ELSE",
+                NOW.plus(Duration.ofMinutes(3)).toString());
+        assertThat(store.behaviorInserts).isZero();
+    }
+
+    @Test
     public void commuteCalibrationIsSegmentedPerAlarm() {
         // 两个闹钟不同目的地：alarm-1 实际通勤 80 分（设定 40 → 比率 2.0），alarm-2 实际 20 分（比率 0.5）
         Alarm a1 = arriveByAlarm();
@@ -425,13 +470,13 @@ public class OfflineDecisionOrchestratorTest {
         String p2 = orchestrator.evaluateAndPropose(a2, user(), "NIGHTLY_PLAN").planId();
 
         clock.now = NOW.plusSeconds(600);
-        orchestrator.recordDeviceEvent("e1-d", p1, "ALARM_DISMISSED", NOW.toString());
-        orchestrator.recordDeviceEvent("e1-l", p1, "USER_LEFT_HOME", NOW.plusSeconds(60).toString());
+        report("e1-d", p1, "ALARM_DISMISSED", NOW.toString());
+        report("e1-l", p1, "USER_LEFT_HOME", NOW.plusSeconds(60).toString());
         // alarm-1 出门后 80 分钟到达
-        orchestrator.recordDeviceEvent("e1-a", p1, "USER_ARRIVED", NOW.plusSeconds(60 + 4800).toString());
-        orchestrator.recordDeviceEvent("e2-d", p2, "ALARM_DISMISSED", NOW.toString());
-        orchestrator.recordDeviceEvent("e2-l", p2, "USER_LEFT_HOME", NOW.plusSeconds(60).toString());
-        orchestrator.recordDeviceEvent("e2-a", p2, "USER_ARRIVED", NOW.plusSeconds(60 + 1200).toString());
+        report("e1-a", p1, "USER_ARRIVED", NOW.plusSeconds(60 + 4800).toString());
+        report("e2-d", p2, "ALARM_DISMISSED", NOW.toString());
+        report("e2-l", p2, "USER_LEFT_HOME", NOW.plusSeconds(60).toString());
+        report("e2-a", p2, "USER_ARRIVED", NOW.plusSeconds(60 + 1200).toString());
 
         // 两段各自独立写入（单样本时收缩回先验 1.0 属预期，故不断言估计差异）
         OfflineDecisionOrchestrator.Store.BehaviorRow seg1 =

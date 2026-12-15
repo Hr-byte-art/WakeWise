@@ -96,15 +96,23 @@ public class Wiring {
         return orchestrator.pending();
     }
 
-    /** 事件入口（事务内；校准由编排器在事务提交语义之外触发）。 */
+    /** 事件入口（旧签名：无来源，默认 UNKNOWN）。 */
     public void recordDeviceEvent(String eventId, String planId, String type, String occurredAtText) {
         recordDeviceEvent(eventId, planId, type, occurredAtText, null);
     }
 
-    /** 带来源的事件入口：source 随事件与历史记录持久化（出门/到达 first-write-wins 成对）。 */
+    /**
+     * 带来源的事件入口：事务内只做去重、状态迁移与事件/历史落库；
+     * 事务成功提交且为需要校准的新事件时，才在事务外触发校准重算
+     * （校准失败只影响下次评估先验，绝不回滚事件——"AI 可以失败，闹钟不能"）。
+     */
     public void recordDeviceEvent(String eventId, String planId, String type,
                                   String occurredAtText, String source) {
-        store.inTx(() -> orchestrator.recordDeviceEvent(eventId, planId, type, occurredAtText, source));
+        boolean needsRecalibration = store.inTx(() ->
+                orchestrator.recordDeviceEvent(eventId, planId, type, occurredAtText, source));
+        if (needsRecalibration) {
+            orchestrator.recalibrateAfterCommit(type);
+        }
     }
 
     // ------------------------------------------------------------------ 本地画像（单机版无注册登录）

@@ -353,15 +353,16 @@ public class OfflineDecisionOrchestrator {
      * 设备事件入口（本地版）：occurredAt 消毒 → 状态迁移 → 落流水（eventId 去重）。
      * 校准在事务外重算——失败只影响下次评估的先验，绝不影响事件链路。
      */
-    public void recordDeviceEvent(String eventId, String planId, String type, String occurredAtText) {
-        recordDeviceEvent(eventId, planId, type, occurredAtText, null);
+    public boolean recordDeviceEvent(String eventId, String planId, String type, String occurredAtText) {
+        return recordDeviceEvent(eventId, planId, type, occurredAtText, null);
     }
 
-    /** 带来源版本：source 仅出门/到达事件消费（成对 first-write-wins），其余事件忽略。 */
-    public void recordDeviceEvent(String eventId, String planId, String type,
-                                  String occurredAtText, String source) {
+    /** 带来源版本：source 仅出门/到达事件消费（成对 first-write-wins），其余事件忽略。
+     * 返回该事件是否为需要校准的新事件（供事务提交后的校准调度使用；重复/未知事件返回 false）。 */
+    public boolean recordDeviceEvent(String eventId, String planId, String type,
+                                     String occurredAtText, String source) {
         if (store.eventExists(eventId)) {
-            return; // outbox 重放/重试的重复事件幂等跳过
+            return false; // outbox 重放/重试的重复事件幂等跳过
         }
         PlanRow history = requirePlan(planId);
         com.wjh.wakewise.core.history.WakeHistory wakeHistory = store.findWakeHistoryByPlanId(history.planId());
@@ -390,7 +391,7 @@ public class OfflineDecisionOrchestrator {
             }
             default -> {
                 store.insertEvent(eventId, planId, type, occurredAt, now, source);
-                return; // 未知事件：只落流水，不动状态
+                return false; // 未知事件：只落流水，不动状态，不校准
             }
         }
         if (created) {
@@ -399,12 +400,20 @@ public class OfflineDecisionOrchestrator {
             store.updateWakeHistory(wakeHistory);
         }
         store.insertEvent(eventId, planId, type, occurredAt, now, source);
+        // 校准由 Wiring 在事务提交后驱动（recalibrateAfterCommit）：
+        // 事务内不重算，任何校准失败都不能回滚已提交的事件
+        return true;
+    }
 
-        // 校准在事件链路之外：任何失败都不影响事件已落库的事实
+    /**
+     * 事务提交后的校准入口（由 Wiring 调用）：仅对会推进校准样本的事件重算；
+     * 异常静默——"AI 可以失败，闹钟不能"，等下一个有效事件再重算。
+     */
+    public void recalibrateAfterCommit(String eventType) {
         try {
-            recalibrate(type);
+            recalibrate(eventType);
         } catch (Exception ignored) {
-            // "AI 可以失败，闹钟不能"
+            // 校准失败不影响事件链路
         }
     }
 
