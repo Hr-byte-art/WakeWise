@@ -43,6 +43,8 @@
 
 ## 二、待做：后续功能（按优先级）
 
+- [ ] **周一闹钟未响现场排查（2026-12-15 接手机续查）**：2026-12-14 用户反馈周一早晨未响，当天无法接手机，约定次日真机取证；尚未确定是否与后台/布防/重复日有关。下次先采集 AlarmManager、Room 计划/事件、WorkManager 与系统日志，再打开 App/重启/重装，避免自愈重排覆盖现场；补问原定响铃时间、期间是否打开过 App/清理或强行停止。不以常驻后台作为默认解决方案。
+
 > 2026-12-07 开源闹钟调研沉淀出三项融合功能，方案细节见 `相关文档/WakeWise-开源闹钟调研与融合方案.md`。三项均可独立成 MR，均不触碰决策引擎纯函数语义。
 
 - [x] **渐进音量 + 唤醒确认（轻量版）**（2026-12-07）：① `RingtoneService` 响铃前 30s 音量 20%→100% 线性爬升（500ms 步进，贪睡重响从头爬，铃声初始化失败静默跳过）；② 响铃页"关闭"改两段式：先出两位数加减算术题，算对才停（答错只提示闹钟继续响，参考 QRAlarm 轻量版）；③ 新增 `ALARM_ACKED` 事件（通过挑战=真醒了，重报保首次），`WakeHistory` 加 `ackedAt` 字段（Room v7 破坏性迁移），`ackLatency = ackedAt − triggeredAt` 留作行为学习新信号；④ ACK 与 DISMISSED 成对上报（先 ACK 后关），校准链路语义不变。162/162 绿 + assembleDebug 通过；**真机验证 2026-12-07 完成**（一加 NE2210/ColorOS）：Room v7 迁移（`user_version=7`、`wake_history` 新增 `ackedAt` 列、清库正常）→ 建闹钟 → 夜间评估（雨天提前 26 分钟）→ 首页确认 → `setAlarmClock` 零窗口布防（`RTC_WAKEUP window=0 flags=0x9 Alarm clock: triggerTime`）→ 锁屏准点响铃（18:00:08 音频 `USAGE_ALARM started`）→ 答题通过 → 事件流水 `ALARM_FIRED`(18:00:08.030) → `ALARM_ACKED`(18:00:22.753) → `ALARM_DISMISSED`(18:00:22.753) 成对上报，`ackLatency=14.7s`、`outcome=SUCCESS`、`snoozeCount=0`，全链路数据正确。**仅渐进音量实际听感未自动化验证**（代码路径已跑，需人耳判断音量爬升）
