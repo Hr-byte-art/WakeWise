@@ -90,6 +90,10 @@ public abstract class LocalAlarmStore extends RoomDatabase {
                     db.execSQL("ALTER TABLE device_events ADD COLUMN source TEXT");
                     // 旧事件不推测来源，统一 UNKNOWN
                     db.execSQL("UPDATE device_events SET source = 'UNKNOWN' WHERE source IS NULL");
+                    // 旧比率缓存由无设置快照的历史算出，算法版本相同也不能继续采用。
+                    // 仅清除这两类派生结果；闹钟、原始历史及起床延迟学习全部保留。
+                    db.execSQL("DELETE FROM behavior_learning "
+                            + "WHERE featureKey IN ('PREP_DURATION', 'COMMUTE_DURATION')");
                 }
             };
 

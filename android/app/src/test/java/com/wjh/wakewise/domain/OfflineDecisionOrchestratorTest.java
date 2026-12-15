@@ -720,6 +720,95 @@ public class OfflineDecisionOrchestratorTest {
         assertThat(effective.prepSampleCount()).isEqualTo(6);
     }
 
+    @Test
+    public void wakePriorsAndPlanMarkerAgreeAtZeroFourAndFiveSamples() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        WakePlan cold = orchestrator.preview(alarm, user(), null);
+        for (int n : new int[]{0, 4, 5}) {
+            store.behavior.put("WAKE_LATENCY", new OfflineDecisionOrchestrator.Store.BehaviorRow(
+                    "WAKE_LATENCY", 12.0, 4.0, n, "SHRINK_V1"));
+            var priors = orchestrator.priorsFor(alarm.getId());
+            WakePlan plan = orchestrator.preview(alarm, user(), null);
+            if (n < 5) {
+                assertThat(priors).isEqualTo(DecisionEngine.BehavioralPriors.DEFAULTS);
+                assertThat(plan.modelVersion()).isEqualTo(DecisionEngine.MODEL_VERSION);
+                assertThat(plan.recommendedWakeAt()).isEqualTo(cold.recommendedWakeAt());
+            } else {
+                assertThat(priors.wakeLatencyP50Min()).isEqualTo(12.0);
+                assertThat(priors.wakeLatencyP90Min()).isEqualTo(14.5632);
+                assertThat(priors.sampleCount()).isEqualTo(5);
+                assertThat(plan.modelVersion()).isEqualTo(DecisionEngine.MODEL_VERSION + "+CAL(n=5)");
+            }
+        }
+    }
+
+    @Test
+    public void prepPriorsAndPlanMarkerAgreeAtZeroFourAndFiveSamples() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        WakePlan cold = orchestrator.preview(alarm, user(), null);
+        for (int n : new int[]{0, 4, 5}) {
+            store.behavior.put("PREP_DURATION", new OfflineDecisionOrchestrator.Store.BehaviorRow(
+                    "PREP_DURATION", 1.5, 0.0625, n, "PREP_SHRINK_V1"));
+            var priors = orchestrator.priorsFor(alarm.getId());
+            WakePlan plan = orchestrator.preview(alarm, user(), null);
+            if (n < 5) {
+                assertThat(priors).isEqualTo(DecisionEngine.BehavioralPriors.DEFAULTS);
+                assertThat(plan.modelVersion()).isEqualTo(DecisionEngine.MODEL_VERSION);
+                assertThat(plan.recommendedWakeAt()).isEqualTo(cold.recommendedWakeAt());
+            } else {
+                assertThat(priors.prepRatioP50()).isEqualTo(1.5);
+                assertThat(priors.prepRatioP90()).isEqualTo(1.8204);
+                assertThat(priors.prepSampleCount()).isEqualTo(5);
+                assertThat(plan.modelVersion()).isEqualTo(DecisionEngine.MODEL_VERSION + "+PREP(n=5)");
+            }
+        }
+    }
+
+    @Test
+    public void commutePriorsAndPlanMarkerRequireFiveSamplesOfTheSameAlarm() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        WakePlan cold = orchestrator.preview(alarm, user(), null);
+        for (int n : new int[]{0, 4, 5}) {
+            store.behavior.put("ALARM:alarm-1|COMMUTE_DURATION", new OfflineDecisionOrchestrator.Store.BehaviorRow(
+                    "COMMUTE_DURATION", 1.5, 0.0625, n, "COMMUTE_SHRINK_V1"));
+            var priors = orchestrator.priorsFor(alarm.getId());
+            WakePlan plan = orchestrator.preview(alarm, user(), null);
+            if (n < 5) {
+                assertThat(priors).isEqualTo(DecisionEngine.BehavioralPriors.DEFAULTS);
+                assertThat(plan.modelVersion()).isEqualTo(DecisionEngine.MODEL_VERSION);
+                assertThat(plan.recommendedWakeAt()).isEqualTo(cold.recommendedWakeAt());
+            } else {
+                assertThat(priors.commuteRatioP50()).isEqualTo(1.5);
+                assertThat(priors.commuteRatioP90()).isEqualTo(1.0);
+                assertThat(priors.commuteSampleCount()).isEqualTo(5);
+                assertThat(plan.modelVersion()).isEqualTo(DecisionEngine.MODEL_VERSION + "+COMMUTE(n=5)");
+                assertThat(orchestrator.priorsFor("alarm-2")).isEqualTo(DecisionEngine.BehavioralPriors.DEFAULTS);
+                assertThat(orchestrator.priorsFor()).isEqualTo(DecisionEngine.BehavioralPriors.DEFAULTS);
+            }
+        }
+    }
+
+    @Test
+    public void mismatchedAlgorithmsNeverInjectPriorsOrMarkCalibrationEvenWithEnoughSamples() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1);
+        WakePlan cold = orchestrator.preview(alarm, user(), null);
+        store.behavior.put("WAKE_LATENCY", new OfflineDecisionOrchestrator.Store.BehaviorRow(
+                "WAKE_LATENCY", 12.0, 4.0, 10, "OLD_WAKE"));
+        store.behavior.put("PREP_DURATION", new OfflineDecisionOrchestrator.Store.BehaviorRow(
+                "PREP_DURATION", 1.5, 0.0625, 10, "OLD_PREP"));
+        store.behavior.put("ALARM:alarm-1|COMMUTE_DURATION", new OfflineDecisionOrchestrator.Store.BehaviorRow(
+                "COMMUTE_DURATION", 1.5, 0.0625, 10, "OLD_COMMUTE"));
+
+        assertThat(orchestrator.priorsFor(alarm.getId())).isEqualTo(DecisionEngine.BehavioralPriors.DEFAULTS);
+        WakePlan plan = orchestrator.preview(alarm, user(), null);
+        assertThat(plan.modelVersion()).isEqualTo(DecisionEngine.MODEL_VERSION);
+        assertThat(plan.recommendedWakeAt()).isEqualTo(cold.recommendedWakeAt());
+    }
+
     // ------------------------------------------------------------------ pending
 
     @Test
