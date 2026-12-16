@@ -45,6 +45,19 @@
             android:textColor="@color/text_primary"
             android:alpha="0.7" />
 
+        <!-- 系统强停警示条：ColorOS o-stop / force-stop 清掉 AlarmManager 布防后，
+             下次打开 App 时提示并引导去系统电池/自启动设置放行 -->
+        <TextView
+            android:id="@+id/txt_force_stop_warning"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@color/ring_accent"
+            android:padding="12dp"
+            android:textSize="13sp"
+            android:textColor="@color/text_primary"
+            android:visibility="gone" />
+
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/card_plan"
             android:layout_width="match_parent"

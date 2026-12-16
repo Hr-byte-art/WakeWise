@@ -76,12 +76,14 @@ public class PlanSyncWorker extends Worker {
      * 永远不会替换旧布防，用户看到的新计划时间与实际响铃时间不一致）。
      * 顺序：清死计划 → WAKE_AT 固定 → DISPATCHING 补布防 → PROPOSED 基线兜底。
      */
-    static void applyAllScheduling(Context context) {
+    public static synchronized void applyAllScheduling(Context context) {
         expireStalePlans(context);
         disarmEndedPlans(context); // 终结计划残留布防（已关闭又响的根因）优先撤
         scheduleFixedAlarms(context);
         rearmPendingPlans(context);
         scheduleBaselineFallback(context);
+        // 布防成功后记录基线时刻：供下次打开 App 识别"布防后被系统强停"
+        com.wjh.wakewise.alarm.AlarmGuard.markArmedIfScheduled(context);
     }
 
     /** 目标时刻已过的活跃计划 → SUPERSEDED，并移除其缓存布防行。 */

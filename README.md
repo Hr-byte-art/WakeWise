@@ -152,6 +152,7 @@ ARRIVE_BY 计划停在 PROPOSED（无人确认）时，`PlanSyncWorker` 会兜�
 闹钟布防用 `AlarmManager.setAlarmClock()`（用户可见闹钟语义，状态栏出图标）：真机实测 `setExactAndAllowWhileIdle` 在 ColorOS 被降级为 1 小时窗口并推迟到设备活跃才投递（布防 08:21 → 亮屏后 08:57 才响），`setAlarmClock` 零窗口不受影响（2026-12-04 修复）。
 
 - 新计划未 ACK 前，旧计划永不下线；同闹钟 ACK 成功后旧计划才标记 SUPERSEDED。
+- **系统强停（ColorOS o-stop / force-stop）后的恢复**：系统强停会置包 stopped 并清空 AlarmManager 布防，此后隐式广播（含开机广播）不投递、WorkManager 不调度——应用侧无法在被强停后自行醒来。打开 App 时 `AlarmGuard.onAppOpen` 先读 `ApplicationExitInfo`（API 30+）识别上次布防之后是否被强停过，再立刻同步重排一次布防（不依赖 WorkManager 调度时延）；检测到强停会在首页显示警示条、我的页「后台运行权限」改警示态，点此跳应用详情页引导去 ColorOS 电池/自启动设置放行。**根本防线仍在用户侧**：请把 WakeWise 加入系统自启动/电池无限制白名单。
 - 全程本地：无网络也能完成评估、布防、响铃、打卡与校准（天气/ETA/LLM 只是增强）。
 - 天气/外部 API 失败：置信度降级、继续用基准计划，不阻塞响铃。
 - 天气快照 2h TTL 缓存；首页主动刷新会作废旧快照，响铃页/组件只读缓存不打网络。
@@ -194,6 +195,7 @@ ARRIVE_BY 计划停在 PROPOSED（无人确认）时，`PlanSyncWorker` 会兜�
 - **LLM 文案默认走模板**：单机版无服务端默认 key，用户不填 LLM 三项即永远是确定性模板（行为正确、只是文案不"活"）。填了走 OpenAI 兼容端点，失败即时回落模板。
 - **高德 ETA 与实况天气需用户自带 key**：未配置时通勤分钟一直是手填值（`modelVersion` 不带 `+ETA`），实况天气自动缺失回落（首页/响铃页只显示 Open-Meteo 预报，无"此刻"行）。高德 key 一把通吃 ETA 与实况（同一 Web 服务 key）。
 - **桌面组件依赖系统后台策略**：WorkManager 周期任务在部分国产 ROM（ColorOS/MIUI 等）可能被推迟；组件还有 `updatePeriodMillis` 30 分钟兜底与手动刷新。
+- **系统强停后的闹钟恢复**：ColorOS 的 `o-stop`/force-stop 会清掉 AlarmManager 布防并让包进入 stopped 状态，期间重启也不会重排（收不到 `BOOT_COMPLETED`）——见"可靠性链路"里的 `AlarmGuard`：下次打开 App 会立刻补回布防并提示去系统设置放行（2026-12-15 真机取证，此前连续两天未响的根因）。应用无法在被强停期间自行醒来，防复发仍需用户侧把 App 加入自启动/电池白名单；不以常驻后台作为方案。
 - **首页主动拉天气**：进入首页会拉一次 Open-Meteo（失败静默回落缓存），首次加载比纯读缓存慢约 1-2s。
 - ~~时钟偏差学习~~ **已移除**：原实现从服务器响应 `Date` 头学习偏移，单机版无服务器响应头，改为直接用本机时间；`OccurredAtSanitizer` 兜底自愈逻辑保留。
 

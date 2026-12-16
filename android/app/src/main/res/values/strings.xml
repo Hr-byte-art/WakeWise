@@ -258,6 +258,8 @@
     <string name="me_row_exact_alarm_sub_on">已开启 · 息屏也能准点响</string>
     <string name="me_row_exact_alarm_sub_off">未开启 · 息屏时可能被推迟到亮屏才响，点此开启</string>
     <string name="me_row_exact_alarm_sub_exact_off">精确闹钟权限被系统关闭 · 点此去开启</string>
+    <string name="me_row_exact_alarm_sub_force_stopped">系统曾强制停止应用 · 点此去系统设置放行</string>
+    <string name="force_stop_warning_home">系统曾于 %1$s 停止 WakeWise，期间定时闹钟未布防。已重新布防；点此去系统电池/自启动设置放行 ›</string>
     <string name="me_exact_alarm_toast">请在系统弹窗里允许后台运行，返回后生效</string>
     <string name="me_row_settings_sub">自带高德 key / LLM（可选）</string>
     <string name="me_row_recompute_title">立即重算明早计划</string>

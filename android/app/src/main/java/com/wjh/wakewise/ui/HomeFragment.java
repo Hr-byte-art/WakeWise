@@ -49,7 +49,31 @@ public class HomeFragment extends Fragment {
         binding.btnConfirm.setOnClickListener(v -> act(true));
         binding.btnRevert.setOnClickListener(v -> act(false));
         binding.btnOutfitWorn.setOnClickListener(v -> recordOutfitWorn());
+        binding.txtForceStopWarning.setOnClickListener(v -> {
+            requireContext().startActivity(new android.content.Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:" + requireContext().getPackageName())));
+            com.wjh.wakewise.alarm.AlarmGuard.dismissWarning(requireContext());
+            binding.txtForceStopWarning.setVisibility(View.GONE);
+        });
         return binding.getRoot();
+    }
+
+    /** 系统强停（o-stop / force-stop）警示条：有记录才显示。 */
+    private void renderForceStopWarning() {
+        if (binding == null) {
+            return;
+        }
+        long at = com.wjh.wakewise.alarm.AlarmGuard.pendingWarningAt(requireContext());
+        if (at <= 0) {
+            binding.txtForceStopWarning.setVisibility(View.GONE);
+            return;
+        }
+        String time = new java.text.SimpleDateFormat("M月d日 HH:mm",
+                java.util.Locale.getDefault()).format(new java.util.Date(at));
+        binding.txtForceStopWarning.setText(
+                getString(R.string.force_stop_warning_home, time));
+        binding.txtForceStopWarning.setVisibility(View.VISIBLE);
     }
 
     /** 记录「今天穿这套」：写入反馈表（公式沉淀数据源）；失败静默不打扰。 */
@@ -91,6 +115,7 @@ public class HomeFragment extends Fragment {
 
     private void refresh(boolean fetchWeather) {
         binding.txtOffline.setVisibility(View.GONE);
+        renderForceStopWarning();
         // 第一段：秒显缓存（本地 Room 读取为主——高德实况链路例外：缓存过期时打一次网络，
         // 30min TTL，BYOK key 未配置时零网络）——消除每次进首页的 --:-- 闪烁
         Async.run(() -> {

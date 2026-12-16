@@ -116,6 +116,13 @@ public class MeFragment extends Fragment {
         if (binding == null) {
             return;
         }
+        // 检测到系统强停（o-stop/force-stop）优先显示警示：即使电池优化白名单已开，
+        // ColorOS 仍可 o-stop 清掉布防（2026-12-15 真机取证），不能给虚假安全感
+        if (com.wjh.wakewise.alarm.AlarmGuard.pendingWarningAt(requireContext()) > 0) {
+            binding.txtExactAlarmValue.setText(
+                    R.string.me_row_exact_alarm_sub_force_stopped);
+            return;
+        }
         boolean exactRevoked = android.os.Build.VERSION.SDK_INT >= 31 && !canScheduleExact();
         if (exactRevoked) {
             binding.txtExactAlarmValue.setText(R.string.me_row_exact_alarm_sub_exact_off);
@@ -149,6 +156,20 @@ public class MeFragment extends Fragment {
 
     /** 申请电池优化白名单（系统弹窗；厂商 ROM 可能只跳应用详情页手动设置）。 */
     private void openExactAlarmSettings() {
+        if (com.wjh.wakewise.alarm.AlarmGuard.pendingWarningAt(requireContext()) > 0) {
+            // 系统强停过：即使电池优化白名单已开也可能再次被 o-stop，
+            // 跳应用详情页让用户到 ColorOS 电池/自启动设置放行
+            com.wjh.wakewise.alarm.AlarmGuard.dismissWarning(requireContext());
+            try {
+                startActivity(new android.content.Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:" + requireContext().getPackageName())));
+            } catch (Exception ignored) {
+                // 入口不可达时静默
+            }
+            renderExactAlarmState();
+            return;
+        }
         if (android.os.Build.VERSION.SDK_INT >= 31 && !canScheduleExact()) {
             // 精确闹钟权限被系统/用户关了：优先跳精确闹钟设置页
             try {

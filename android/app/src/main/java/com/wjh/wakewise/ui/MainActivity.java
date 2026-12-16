@@ -58,6 +58,9 @@ public class MainActivity extends AppCompatActivity {
 
     public void showMain() {
         binding.bottomNav.setVisibility(android.view.View.VISIBLE);
+        // 打开即同步重排（不依赖 WorkManager 调度时延），并识别期间是否被系统强停
+        // （ColorOS o-stop 会清掉 AlarmManager 布防，只有下次打开 App 才有机会补回）
+        com.wjh.wakewise.alarm.AlarmGuard.onAppOpen(this);
         PlanSyncWorker.enqueue(this);
         show(new HomePagerFragment());
     }
