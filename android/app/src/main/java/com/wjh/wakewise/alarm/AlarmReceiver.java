@@ -30,6 +30,15 @@ public class AlarmReceiver extends BroadcastReceiver {
         }
         LocalEventReporter.report(context, planId, "ALARM_FIRED");
 
+        // 亮屏且未锁时 FSI 只显示 heads-up 横幅（不会拉起页面），由这里直接跳响铃页。
+        // 系统 AlarmManager 投递的广播在接收窗口内享有临时后台启动豁免，startActivity 不会被 BAL 拦截。
+        if (RingLaunchPolicy.shouldLaunchNow(context)) {
+            Intent ring = new Intent(context, com.wjh.wakewise.ui.AlarmRingActivity.class);
+            ring.putExtras(intent);
+            ring.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(ring);
+        }
+
         Intent service = new Intent(context, RingtoneService.class);
         service.putExtras(intent);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

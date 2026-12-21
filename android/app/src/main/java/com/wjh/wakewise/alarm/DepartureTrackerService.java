@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -49,11 +50,10 @@ import com.wjh.wakewise.domain.WifiPrefs;
  * {@link WifiPrefs#setHomeSsid} 一次性自动学习（只在未手填时兜底，不覆盖手填意图）；
  * 启动时未连 WiFi → {@code NOT_CONNECTED}，等家网 onAvailable 再起判。</p>
  *
- * <p>45 秒宽限的计时实现（spec 交由实现者决定）：onLost 进 LOST 时
- * {@link Handler#postDelayed} 起表，宽限期内 onAvailable 撤表；到点仅当仍处 LOST
- * 才重评一次（喂 {@code WIFI_LOST} = 状态机「锚点不变的重评」分支），满
- * {@link DepartureStateMachine#GRACE_MILLIS} 即判出门。无轮询、无后台计时线程：
- * 两次事件之间完全静止，与状态机的事件驱动纯函数语义同构。</p>
+ * <p>45 秒宽限由 {@link Handler#postDelayed} 延时重评，并用 {@link SystemClock#elapsedRealtime()}
+ * 判断真实经过时长。延时任务不会唤醒深睡设备，因此网络回调也会在结束服务前重评宽限期；
+ * 离家事件时间记为断连锚点 + 45 秒，而不是回调迟到时刻。网络回调投递到主线程，与计时任务
+ * 串行处理，避免到达与离家事件竞态。无轮询、无后台计时线程。</p>
  *
  * <p>已知局限（设计接受，手动打卡兜底）：家内多 AP 异名 SSID 时，从家网切到其它
  * WiFi 会被当作家网断连而误判出门；探针拿不到 SSID 的机型（见
@@ -70,8 +70,10 @@ public class DepartureTrackerService extends Service {
 
     private String planId;
     private DepartureStateMachine.State state = DepartureStateMachine.State.NOT_CONNECTED;
-    /** 进入 LOST 时的断连锚点（状态机调用方约定：LOST 必须随存，非 LOST 归零）。 */
+    /** 进入 LOST 时的单调时钟锚点（含深睡时间；非 LOST 归零）。 */
     private long lastLostAt = 0L;
+    /** 进入 LOST 时的墙上时钟锚点，用于把出门事件记在 45 秒宽限期实际到点时。 */
+    private long lastLostWallAt = 0L;
     private Handler handler;
     private Runnable timeoutTask;
     private Runnable graceTask;
@@ -196,10 +198,12 @@ public class DepartureTrackerService extends Service {
                     ? DepartureStateMachine.State.CONNECTED_HOME
                     : DepartureStateMachine.State.NOT_CONNECTED;
             lastLostAt = 0L;
+            lastLostWallAt = 0L;
         } catch (Exception ignored) {
             // 探针/偏好读写失败：按"不在家"起判，后续家网 onAvailable 仍可起判
             state = DepartureStateMachine.State.NOT_CONNECTED;
             lastLostAt = 0L;
+            lastLostWallAt = 0L;
         }
     }
 
@@ -212,6 +216,7 @@ public class DepartureTrackerService extends Service {
         arrivalCallback = null;
         state = DepartureStateMachine.State.NOT_CONNECTED;
         lastLostAt = 0L;
+        lastLostWallAt = 0L;
         finished = false;
     }
 
@@ -242,7 +247,7 @@ public class DepartureTrackerService extends Service {
                     onWifiDown();
                 }
             };
-            cm.registerNetworkCallback(request, departureCallback);
+            cm.registerNetworkCallback(request, departureCallback, handler);
         } catch (Exception ignored) {
             departureCallback = null;
             // 监听注册失败（系统服务异常/OEM 拦截）：静默放弃，手动打卡兜底（红线）
@@ -326,7 +331,7 @@ public class DepartureTrackerService extends Service {
                     onArrivedAtWork();
                 }
             };
-            cm.registerNetworkCallback(request, arrivalCallback);
+            cm.registerNetworkCallback(request, arrivalCallback, handler);
         } catch (Exception ignored) {
             arrivalCallback = null;
             // SSID 匹配注册失败（OEM 拦截/权限矩阵待真机核实）：到达静默跳过
@@ -359,8 +364,21 @@ public class DepartureTrackerService extends Service {
         }
     }
 
-    /** 连上公司网：上报到达并收摊（出门检测的使命到此完整）。 */
+    /** 连上公司网：目的地到达确认出门，先上报出门再上报到达并收摊。 */
     private void onArrivedAtWork() {
+        if (finished) {
+            return;
+        }
+        if (state == DepartureStateMachine.State.LOST) {
+            long elapsed = SystemClock.elapsedRealtime() - lastLostAt;
+            if (elapsed >= DepartureStateMachine.GRACE_MILLIS) {
+                // Handler 延时不唤醒深睡设备；到达回调可能先于延时任务，需在收摊前补结算。
+                feed(DepartureStateMachine.Event.WIFI_LOST);
+            } else {
+                // 可信目的地到达优先于防抖宽限：短于 45 秒的通勤也要保留完整样本。
+                feed(DepartureStateMachine.Event.DESTINATION_REACHED);
+            }
+        }
         if (finished) {
             return;
         }
@@ -377,28 +395,36 @@ public class DepartureTrackerService extends Service {
      * 出门上报、判出门后撤掉出门侧监听（终态不再需要）。
      */
     private void feed(DepartureStateMachine.Event event) {
-        long now = System.currentTimeMillis();
+        long now = SystemClock.elapsedRealtime();
+        long wallNow = System.currentTimeMillis();
+        boolean destinationConfirmsDeparture = event == DepartureStateMachine.Event.DESTINATION_REACHED
+                && state == DepartureStateMachine.State.LOST;
+        long leftHomeAt = lastLostWallAt == 0L
+                ? wallNow
+                : lastLostWallAt + (destinationConfirmsDeparture ? 0L : DepartureStateMachine.GRACE_MILLIS);
         DepartureStateMachine.State prev = state;
         DepartureStateMachine.Result result =
                 DepartureStateMachine.evaluate(state, lastLostAt, event, now);
         state = result.nextState();
         if (state == DepartureStateMachine.State.LOST) {
             if (prev != DepartureStateMachine.State.LOST) {
-                // 首次进入宽限期：锚点 = now（状态机调用方约定），onLost 起表
+                // 单调时钟用于判定真实经过时长；墙上时钟锚点用于落事件时间。
                 lastLostAt = now;
+                lastLostWallAt = wallNow;
                 disarmGrace();
                 armGrace();
             }
-            // 已在宽限内的重复断连：锚点不变（首次断连起算，防抖动无限续期），
-            // 已挂的 45 秒定时表原样有效，不动
+            // 已在宽限内的重复断连：锚点不变，防止抖动无限续期。
         } else {
             // 离开/不在 LOST：锚点归零，撤宽限表
             lastLostAt = 0L;
+            lastLostWallAt = 0L;
             disarmGrace();
         }
         if (result.shouldReportLeftHome()) {
             if (planId != null) {
-                LocalEventReporter.report(this, planId, EVENT_USER_LEFT_HOME);
+                LocalEventReporter.report(this, planId, EVENT_USER_LEFT_HOME,
+                        java.time.Instant.ofEpochMilli(leftHomeAt));
             }
             // 判出门即终态：撤掉出门侧监听省电；到达侧未启用时不再有可检测目标，收摊
             unregisterQuietly(departureCallback);

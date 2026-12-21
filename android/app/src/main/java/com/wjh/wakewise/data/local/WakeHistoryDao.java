@@ -43,4 +43,33 @@ public interface WakeHistoryDao {
     /** 统计：某时刻起的全部记录（调用方按 outcome 聚合）。 */
     @Query("SELECT * FROM wake_history WHERE scheduledAt >= :sinceMillis ORDER BY scheduledAt DESC")
     List<WakeHistoryEntity> since(long sinceMillis);
+
+    /** 按筛选条件分页读取晨间记录；游标保证相同计划时刻下也能稳定翻页。 */
+    @Query("SELECT * FROM wake_history " +
+            "WHERE (:startAt IS NULL OR scheduledAt >= :startAt) " +
+            "AND (:endAtExclusive IS NULL OR scheduledAt < :endAtExclusive) " +
+            "AND (:alarmId IS NULL OR alarmId = :alarmId) " +
+            "AND (:outcomeFilter = 0 " +
+            "OR (:outcomeFilter = 1 AND outcome = 'SUCCESS') " +
+            "OR (:outcomeFilter = 2 AND outcome = 'LATE') " +
+            "OR (:outcomeFilter = 3 AND (outcome IS NULL OR " +
+            "(outcome != 'SUCCESS' AND outcome != 'LATE')))) " +
+            "AND (:cursorAt IS NULL OR scheduledAt < :cursorAt " +
+            "OR (scheduledAt = :cursorAt AND id < :cursorId)) " +
+            "ORDER BY scheduledAt DESC, id DESC LIMIT :limit")
+    List<WakeHistoryEntity> filteredPage(Long startAt, Long endAtExclusive, String alarmId,
+                                         int outcomeFilter, Long cursorAt, String cursorId,
+                                         int limit);
+
+    /** 返回筛选条件下的总数，供历史列表计数展示。 */
+    @Query("SELECT COUNT(*) FROM wake_history " +
+            "WHERE (:startAt IS NULL OR scheduledAt >= :startAt) " +
+            "AND (:endAtExclusive IS NULL OR scheduledAt < :endAtExclusive) " +
+            "AND (:alarmId IS NULL OR alarmId = :alarmId) " +
+            "AND (:outcomeFilter = 0 " +
+            "OR (:outcomeFilter = 1 AND outcome = 'SUCCESS') " +
+            "OR (:outcomeFilter = 2 AND outcome = 'LATE') " +
+            "OR (:outcomeFilter = 3 AND (outcome IS NULL OR " +
+            "(outcome != 'SUCCESS' AND outcome != 'LATE'))))")
+    int countFiltered(Long startAt, Long endAtExclusive, String alarmId, int outcomeFilter);
 }

@@ -107,7 +107,16 @@ public final class LocalDtos {
         public double onTimeRate;
         public int trackedMornings;
         public double averageAdjustmentMinutes;
+        public int adjustmentSamples;
         public double recommendationAcceptanceRate;
+        public int decisionSamples;
         public List<String> topRiskFactors;
+        public int totalSnoozes;
+        public double averageWakeMinutes;
+        public int wakeSamples;
+        public double averagePrepMinutes;
+        public int prepSamples;
+        public double averageCommuteMinutes;
+        public int commuteSamples;
     }
 }

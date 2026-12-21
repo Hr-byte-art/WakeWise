@@ -7,8 +7,8 @@ import java.util.Objects;
  *
  * <p>解决的核心问题：家庭 WiFi 瞬断（路由器重启、信号抖动）会被误判成"出门"。
  * 因此 WiFi 断连后不立即报出门，而是进入 {@link State#LOST} 宽限期；
- * 只有当宽限期内没有任何回连事件、且后续任意事件评估时距断连锚点已满
- * {@link #GRACE_MILLIS}（45 秒），才判定真正出门。</p>
+ * 宽限期内没有回连且后续事件距断连锚点已满 {@link #GRACE_MILLIS}（45 秒）时判定出门；
+ * 若已处于 LOST 且收到目的地到达事件，则以更强证据立即确认出门，不必等待宽限期。</p>
  *
  * <p><b>45 秒是设计定值（用户拍板）</b>：覆盖最常见的"走出门前 RSSI 抖动几秒"
  * 场景，同时不至于让出门上报晚到影响通勤 ETA 样本质量。硬编码、不做配置。</p>
@@ -58,14 +58,16 @@ public final class DepartureStateMachine {
         /** 90 分钟兜底超时：无论处于什么状态都停掉前台服务（不报出门）。 */
         TIMEOUT_90MIN,
         /** 用户手动"我出门了"：直接转 LEFT，不重复报（触发方已上报）。 */
-        MANUAL_LEFT
+        MANUAL_LEFT,
+        /** 到达目的地确认已经离家：仅 LOST 状态转 LEFT 并上报，不受 45 秒宽限限制。 */
+        DESTINATION_REACHED
     }
 
     /**
      * 一次事件评估的结果。
      *
      * @param nextState          迁移后的新状态（调用方保存）
-     * @param shouldReportLeftHome 是否需要上报"用户已出门"（只在宽限期满判定出门那一刻为 true）
+     * @param shouldReportLeftHome 是否需要上报"用户已出门"（宽限期满或目的地到达确认时为 true）
      * @param shouldStopService  是否停掉前台服务（只在 90 分钟兜底超时为 true）
      */
     public record Result(State nextState, boolean shouldReportLeftHome, boolean shouldStopService) {
@@ -94,6 +96,13 @@ public final class DepartureStateMachine {
         // 空转至 90 分钟兜底收摊属已知无害行为（幂等保手动值）。
         if (event == Event.MANUAL_LEFT) {
             return new Result(State.LEFT, false, false);
+        }
+
+        // 到达目的地是比 WiFi 宽限更强的出门证据；仅能从已确认在家的断连态推断出门。
+        if (event == Event.DESTINATION_REACHED) {
+            return state == State.LOST
+                    ? new Result(State.LEFT, true, false)
+                    : new Result(state, false, false);
         }
 
         // 终态：LEFT 之后任何 WiFi 事件都不再改变状态、不再上报

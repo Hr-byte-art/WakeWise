@@ -36,16 +36,46 @@ public final class LocalStats {
         List<WakeHistoryEntity> mornings = db.wakeHistoryDao().since(since);
         int success = 0;
         int late = 0;
+        int wakeSamples = 0;
+        long wakeMillis = 0;
+        int prepSamples = 0;
+        long prepMillis = 0;
+        int commuteSamples = 0;
+        long commuteMillis = 0;
+        int totalSnoozes = 0;
         for (WakeHistoryEntity h : mornings) {
             if ("SUCCESS".equals(h.outcome)) {
                 success++;
             } else if ("LATE".equals(h.outcome)) {
                 late++;
             }
+            totalSnoozes += Math.max(0, h.snoozeCount);
+            if (h.triggeredAt != null && h.dismissedAt != null
+                    && h.dismissedAt >= h.triggeredAt) {
+                wakeMillis += h.dismissedAt - h.triggeredAt;
+                wakeSamples++;
+            }
+            if (h.dismissedAt != null && h.leftHomeAt != null
+                    && h.leftHomeAt >= h.dismissedAt) {
+                prepMillis += h.leftHomeAt - h.dismissedAt;
+                prepSamples++;
+            }
+            if (h.leftHomeAt != null && h.arrivedAt != null
+                    && h.arrivedAt >= h.leftHomeAt) {
+                commuteMillis += h.arrivedAt - h.leftHomeAt;
+                commuteSamples++;
+            }
         }
         int tracked = success + late;
         stats.trackedMornings = tracked;
         stats.onTimeRate = tracked == 0 ? 0.0 : (double) success / tracked;
+        stats.totalSnoozes = totalSnoozes;
+        stats.wakeSamples = wakeSamples;
+        stats.averageWakeMinutes = averageMinutes(wakeMillis, wakeSamples);
+        stats.prepSamples = prepSamples;
+        stats.averagePrepMinutes = averageMinutes(prepMillis, prepSamples);
+        stats.commuteSamples = commuteSamples;
+        stats.averageCommuteMinutes = averageMinutes(commuteMillis, commuteSamples);
 
         // 平均调整与采纳率：本周决策历史
         List<DecisionHistoryEntity> plans = db.decisionHistoryDao().since(since);
@@ -68,7 +98,9 @@ public final class LocalStats {
             }
         }
         stats.averageAdjustmentMinutes = adjusted == 0 ? 0.0 : absDeltaSum / adjusted;
+        stats.adjustmentSamples = adjusted;
         stats.recommendationAcceptanceRate = plans.isEmpty() ? 0.0 : (double) accepted / plans.size();
+        stats.decisionSamples = plans.size();
 
         // 风险来源中文化（与后端 reasonCode 中文标签同源）：
         // 单机 core 的直接映射表在 DecisionEngine.REASON_LABELS
@@ -82,5 +114,9 @@ public final class LocalStats {
         }
         stats.topRiskFactors = top;
         return stats;
+    }
+
+    private static double averageMinutes(long totalMillis, int samples) {
+        return samples == 0 ? 0.0 : totalMillis / (double) samples / 60_000.0;
     }
 }

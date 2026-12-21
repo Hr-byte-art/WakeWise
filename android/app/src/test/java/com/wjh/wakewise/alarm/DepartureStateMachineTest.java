@@ -158,6 +158,27 @@ public class DepartureStateMachineTest {
     }
 
     @Test
+    public void destinationReachedDuringGraceConfirmsDeparture() {
+        // 可信目的地到达可确认不足 45 秒的通勤已离家，生成完整通勤样本。
+        DepartureStateMachine.Result r = DepartureStateMachine.evaluate(
+                DepartureStateMachine.State.LOST, T0,
+                DepartureStateMachine.Event.DESTINATION_REACHED, T0 + 10_000L);
+        assertThat(r.nextState()).isEqualTo(DepartureStateMachine.State.LEFT);
+        assertThat(r.shouldReportLeftHome()).isTrue();
+        assertThat(r.shouldStopService()).isFalse();
+    }
+
+    @Test
+    public void destinationReachedWithoutWifiLossDoesNotInferDeparture() {
+        DepartureStateMachine.Result r = DepartureStateMachine.evaluate(
+                DepartureStateMachine.State.CONNECTED_HOME, 0,
+                DepartureStateMachine.Event.DESTINATION_REACHED, T0 + 10_000L);
+        assertThat(r.nextState()).isEqualTo(DepartureStateMachine.State.CONNECTED_HOME);
+        assertThat(r.shouldReportLeftHome()).isFalse();
+        assertThat(r.shouldStopService()).isFalse();
+    }
+
+    @Test
     public void graceBoundaryExactly45s() {
         // 边界含：恰 45_000ms 即判出门（最刁钻的是此刻回连也算出门）
         DepartureStateMachine.Result r = DepartureStateMachine.evaluate(

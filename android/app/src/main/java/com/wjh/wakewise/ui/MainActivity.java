@@ -78,6 +78,20 @@ public class MainActivity extends AppCompatActivity {
         show(new SettingsFragment());
     }
 
+    public void openMorningRecords() {
+        show(new MorningRecordsFragment());
+    }
+
+    public void openStats() {
+        Fragment current = getSupportFragmentManager()
+                .findFragmentById(R.id.fragment_container);
+        if (current instanceof MorningRecordsFragment) {
+            show(new StatsFragment());
+        } else {
+            binding.bottomNav.setSelectedItemId(R.id.nav_stats);
+        }
+    }
+
     private void show(Fragment fragment) {
         getSupportFragmentManager().beginTransaction()
                 .replace(R.id.fragment_container, fragment)
