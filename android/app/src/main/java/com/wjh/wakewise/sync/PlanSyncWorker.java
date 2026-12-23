@@ -11,6 +11,7 @@ import androidx.work.WorkManager;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 
+import com.wjh.wakewise.alarm.AlarmDiagnostics;
 import com.wjh.wakewise.alarm.AlarmScheduler;
 import com.wjh.wakewise.core.alarm.ChinaHolidayCalendar;
 import com.wjh.wakewise.core.alarm.Recurrence;
@@ -57,6 +58,8 @@ public class PlanSyncWorker extends Worker {
     @Override
     public Result doWork() {
         Context context = getApplicationContext();
+        AlarmDiagnostics.record(context, "plan_sync", null, null,
+                -1, System.currentTimeMillis(), "start", "workId=" + getId());
         try {
             // 先清理死计划：陈旧 DISPATCHING 会被 rearmPendingPlans 当待布防处理
             //（过去时刻 → setExact 立即触发），必须在布防之前作废
@@ -65,8 +68,13 @@ public class PlanSyncWorker extends Worker {
             rearmPendingPlans(context);
             scheduleBaselineFallback(context);
             disarmEndedPlans(context);
+            AlarmDiagnostics.record(context, "plan_sync", null, null,
+                    -1, System.currentTimeMillis(), "success", "workId=" + getId());
             return Result.success();
         } catch (Exception e) {
+            AlarmDiagnostics.record(context, "plan_sync", null, null,
+                    -1, System.currentTimeMillis(), "retry",
+                    "workId=" + getId() + " " + AlarmDiagnostics.exceptionSummary(e));
             return Result.retry();
         }
     }
@@ -77,6 +85,8 @@ public class PlanSyncWorker extends Worker {
      * 顺序：清死计划 → WAKE_AT 固定 → DISPATCHING 补布防 → PROPOSED 基线兜底。
      */
     public static synchronized void applyAllScheduling(Context context) {
+        AlarmDiagnostics.record(context, "apply_all_scheduling", null, null,
+                -1, System.currentTimeMillis(), "start", "PlanSyncWorker.applyAllScheduling");
         expireStalePlans(context);
         disarmEndedPlans(context); // 终结计划残留布防（已关闭又响的根因）优先撤
         scheduleFixedAlarms(context);
@@ -84,6 +94,8 @@ public class PlanSyncWorker extends Worker {
         scheduleBaselineFallback(context);
         // 布防成功后记录基线时刻：供下次打开 App 识别"布防后被系统强停"
         com.wjh.wakewise.alarm.AlarmGuard.markArmedIfScheduled(context);
+        AlarmDiagnostics.record(context, "apply_all_scheduling", null, null,
+                -1, System.currentTimeMillis(), "complete", "scheduling passes returned");
     }
 
     /** 目标时刻已过的活跃计划 → SUPERSEDED，并移除其缓存布防行。 */
@@ -95,12 +107,23 @@ public class PlanSyncWorker extends Worker {
             List<OfflineDecisionOrchestrator.PlanRow> active =
                     wiring.store.findActivePlansByAlarmId(entity.id);
             for (String planId : stalePlanIds(active, now)) {
+                OfflineDecisionOrchestrator.PlanRow stale = active.stream()
+                        .filter(plan -> plan.planId().equals(planId))
+                        .findFirst().orElse(null);
+                AlarmDiagnostics.record(context, "plan_expire", planId, entity.id,
+                        stale == null ? -1 : stale.recommendedAt().toEpochMilli(), now,
+                        "attempt", "status=" + (stale == null ? "unknown" : stale.status())
+                                + " targetAt=" + (stale == null ? -1 : stale.targetAt().toEpochMilli()));
                 wiring.store.updatePlanStatus(planId, "SUPERSEDED", Instant.ofEpochMilli(now));
                 ScheduledAlarm cached = store.scheduledAlarmDao().findByPlanId(planId);
                 if (cached != null) {
                     AlarmScheduler.cancel(context, cached);
                     store.scheduledAlarmDao().delete(cached);
                 }
+                AlarmDiagnostics.record(context, "plan_expire", planId, entity.id,
+                        stale == null ? -1 : stale.recommendedAt().toEpochMilli(),
+                        System.currentTimeMillis(), "complete",
+                        cached == null ? "cache row absent" : "cache row deleted");
             }
         }
     }

@@ -61,7 +61,18 @@ public class MainActivity extends AppCompatActivity {
         // 打开即同步重排（不依赖 WorkManager 调度时延），并识别期间是否被系统强停
         // （ColorOS o-stop 会清掉 AlarmManager 布防，只有下次打开 App 才有机会补回）
         com.wjh.wakewise.alarm.AlarmGuard.onAppOpen(this);
-        PlanSyncWorker.enqueue(this);
+        com.wjh.wakewise.alarm.AlarmDiagnostics.record(this, "app_open_sync_enqueue", null, null,
+                -1, System.currentTimeMillis(), "attempt", "MainActivity.showMain");
+        try {
+            PlanSyncWorker.enqueue(this);
+            com.wjh.wakewise.alarm.AlarmDiagnostics.record(this, "app_open_sync_enqueue", null, null,
+                    -1, System.currentTimeMillis(), "complete", "PlanSyncWorker.enqueue returned");
+        } catch (RuntimeException | Error error) {
+            com.wjh.wakewise.alarm.AlarmDiagnostics.record(this, "app_open_sync_enqueue", null, null,
+                    -1, System.currentTimeMillis(), "failed",
+                    com.wjh.wakewise.alarm.AlarmDiagnostics.exceptionSummary(error));
+            throw error;
+        }
         show(new HomePagerFragment());
     }
 

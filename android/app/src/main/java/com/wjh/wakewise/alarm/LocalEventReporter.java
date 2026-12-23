@@ -29,14 +29,23 @@ public final class LocalEventReporter {
     public static void report(Context context, String planId, String type, Instant occurredAt) {
         String eventId = "evt-" + UUID.randomUUID();
         String timestamp = (occurredAt == null ? Instant.now() : occurredAt).toString();
+        AlarmDiagnostics.record(context, "event_persist", planId, null,
+                -1, System.currentTimeMillis(), "queued", "eventId=" + eventId + " type=" + type);
         EVENTS.execute(() -> {
             try {
                 Wiring.get(context).recordDeviceEvent(eventId, planId, type, timestamp);
+                AlarmDiagnostics.record(context, "event_persist", planId, null,
+                        -1, System.currentTimeMillis(), "complete",
+                        "eventId=" + eventId + " type=" + type + " occurredAt=" + timestamp);
             } catch (Exception e) {
                 // 事件链路尽力而为：单机本地写库失败率可忽略，失败即丢（无 outbox 重试场景）
                 // 但必须留痕——2026-12-18 真机 ACKED/DISMISSED 静默丢失，零日志无法定位真因
                 android.util.Log.w("LocalEventReporter",
                         "事件落库失败即丢: type=" + type + " planId=" + planId, e);
+                AlarmDiagnostics.record(context, "event_persist", planId, null,
+                        -1, System.currentTimeMillis(), "failed",
+                        "eventId=" + eventId + " type=" + type + " "
+                                + AlarmDiagnostics.exceptionSummary(e));
             }
         });
     }

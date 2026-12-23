@@ -27,12 +27,25 @@ public class BootReceiver extends BroadcastReceiver {
                 || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
                 || Intent.ACTION_TIMEZONE_CHANGED.equals(action)
                 || Intent.ACTION_TIME_CHANGED.equals(action)) {
+            AlarmDiagnostics.record(context, "boot_received", null, null,
+                    -1, System.currentTimeMillis(), "accepted", "action=" + action);
             PendingResult result = goAsync();
             Context appContext = context.getApplicationContext();
             Async.run(() -> {
                 try {
+                    AlarmDiagnostics.record(appContext, "boot_cache_restore", null, null,
+                            -1, System.currentTimeMillis(), "start", "action=" + action);
                     AlarmScheduler.rescheduleAllFromCache(appContext);
+                    AlarmDiagnostics.record(appContext, "boot_cache_restore", null, null,
+                            -1, System.currentTimeMillis(), "complete", "action=" + action);
                     PlanSyncWorker.enqueue(appContext);
+                    AlarmDiagnostics.record(appContext, "boot_plan_sync_enqueue", null, null,
+                            -1, System.currentTimeMillis(), "complete", "action=" + action);
+                } catch (RuntimeException | Error error) {
+                    AlarmDiagnostics.record(appContext, "boot_recovery", null, null,
+                            -1, System.currentTimeMillis(), "failed",
+                            AlarmDiagnostics.exceptionSummary(error));
+                    throw error;
                 } finally {
                     result.finish();
                 }
