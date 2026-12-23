@@ -293,6 +293,9 @@
     <string name="outfit_worn_today">今天穿这套</string>
     <string name="outfit_worn_recorded">已记录这套穿搭</string>
     <string name="me_row_settings_title">外部服务与凭据</string>
+    <string name="me_row_ringtone_title">闹钟铃声</string>
+    <string name="me_row_ringtone_sub_default">系统默认铃声 · 点此更换</string>
+    <string name="me_row_ringtone_sub_custom">已自定义 · 点此更换</string>
     <string name="me_row_exact_alarm_title">后台运行权限</string>
     <string name="me_row_exact_alarm_sub_on">已开启 · 息屏也能准点响</string>
     <string name="me_row_exact_alarm_sub_off">未开启 · 息屏时可能被推迟到亮屏才响，点此开启</string>

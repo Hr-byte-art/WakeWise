@@ -65,6 +65,24 @@ public class MeFragment extends Fragment {
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted ->
                     promptWifiPick(granted));
 
+    /**
+     * 闹钟铃声选择器：系统自带选铃声界面（与改系统闹钟声音同一入口）。
+     * 取消/选"无声"（返回 null/空）视为保持现状或恢复系统默认，
+     * RingtoneService 播放侧永远有系统默认兜底（"闹钟不能"红线）。
+     */
+    private final ActivityResultLauncher<android.content.Intent> ringtonePicker =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() != android.app.Activity.RESULT_OK
+                        || result.getData() == null) {
+                    return; // 用户取消：保持现状
+                }
+                android.net.Uri picked = result.getData().getParcelableExtra(
+                        android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
+                com.wjh.wakewise.alarm.RingtonePrefs.setAlarmUri(requireContext(),
+                        picked == null ? null : picked.toString());
+                renderRingtoneState();
+            });
+
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
@@ -84,6 +102,7 @@ public class MeFragment extends Fragment {
         });
         binding.btnRecompute.setOnClickListener(v -> recomputeNow());
         binding.btnExactAlarm.setOnClickListener(v -> openExactAlarmSettings());
+        binding.btnRingtone.setOnClickListener(v -> openRingtonePicker());
         // SSID 失焦即写回：WifiPrefs 内部 trim、空串归 null，直接传原文本
         binding.inputWifiHomeSsid.setOnFocusChangeListener((v, hasFocus) -> {
             if (!hasFocus) {
@@ -102,7 +121,38 @@ public class MeFragment extends Fragment {
         });
         renderWifiPermissionState();
         renderExactAlarmState();
+        renderRingtoneState();
         return binding.getRoot();
+    }
+
+    /** 闹钟铃声行状态回显：已自定义/系统默认。 */
+    private void renderRingtoneState() {
+        if (binding == null) {
+            return;
+        }
+        int key = com.wjh.wakewise.alarm.RingtonePrefs.displayKey(
+                com.wjh.wakewise.alarm.RingtonePrefs.getAlarmUri(requireContext()));
+        binding.txtRingtoneValue.setText(key == com.wjh.wakewise.alarm.RingtonePrefs.DISPLAY_CUSTOM
+                ? R.string.me_row_ringtone_sub_custom
+                : R.string.me_row_ringtone_sub_default);
+    }
+
+    /** 拉起系统铃声选择器（TYPE_ALARM 池，带当前已选预勾选）。 */
+    private void openRingtonePicker() {
+        android.content.Intent intent = new android.content.Intent(
+                android.media.RingtoneManager.ACTION_RINGTONE_PICKER);
+        intent.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE,
+                android.media.RingtoneManager.TYPE_ALARM);
+        intent.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE,
+                getString(R.string.me_row_ringtone_title));
+        intent.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true);
+        intent.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false);
+        String current = com.wjh.wakewise.alarm.RingtonePrefs.getAlarmUri(requireContext());
+        if (current != null) {
+            intent.putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
+                    android.net.Uri.parse(current));
+        }
+        ringtonePicker.launch(intent);
     }
 
     /**

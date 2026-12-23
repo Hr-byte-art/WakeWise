@@ -76,6 +76,10 @@ public class RingtoneService extends Service {
         String action = intent == null ? null : intent.getAction();
         planId = intent == null ? null : intent.getStringExtra(AlarmReceiver.EXTRA_PLAN_ID);
         label = intent == null ? "" : intent.getStringExtra(AlarmReceiver.EXTRA_LABEL);
+        String alarmId = intent == null ? null : intent.getStringExtra(AlarmReceiver.EXTRA_ALARM_ID);
+        long scheduledAt = intent == null ? -1 : intent.getLongExtra(AlarmReceiver.EXTRA_WAKE_AT, -1);
+        AlarmDiagnostics.record(this, "ring_service_entry", planId, alarmId,
+                scheduledAt, System.currentTimeMillis(), "entered", "action=" + action);
 
         if (ACTION_STOP.equals(action)) {
             LocalEventReporter.report(this, planId, "ALARM_DISMISSED");
@@ -119,11 +123,22 @@ public class RingtoneService extends Service {
                 .setOngoing(true)
                 .setFullScreenIntent(fullScreenPi, true)
                 .build();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification,
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        } else {
-            startForeground(NOTIFICATION_ID, notification);
+        AlarmDiagnostics.record(this, "ring_foreground", planId, null,
+                -1, System.currentTimeMillis(), "attempt", "startForeground");
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification,
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+            AlarmDiagnostics.record(this, "ring_foreground", planId, null,
+                    -1, System.currentTimeMillis(), "complete", "startForeground returned");
+        } catch (RuntimeException | Error error) {
+            AlarmDiagnostics.record(this, "ring_foreground", planId, null,
+                    -1, System.currentTimeMillis(), "failed",
+                    AlarmDiagnostics.exceptionSummary(error));
+            throw error;
         }
 
         startSound();
@@ -193,13 +208,43 @@ public class RingtoneService extends Service {
         // 旧代码直接 player = new MediaPlayer() 覆盖引用，前一个实例永久泄漏
         // 且 stopRinging() 只能停最后一个 → 用户点了关闭仍在响（真机事故 2026-12-09）
         releasePlayer();
+        AlarmDiagnostics.record(this, "ring_audio", planId, null,
+                -1, System.currentTimeMillis(), "attempt", "create and start MediaPlayer");
         try {
-            Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+            // 用户在「我的」页选的自定义铃声优先；任何失败（未选/URI 失效/
+            // 文件缺失）回落系统默认——铃声切换绝不能让闹钟不响（红线）
+            Uri uri = null;
+            String custom = RingtonePrefs.getAlarmUri(this);
+            if (custom != null) {
+                try {
+                    uri = Uri.parse(custom);
+                } catch (Exception ignored) {
+                    // 坏 URI 走系统默认
+                }
+            }
+            if (uri == null) {
+                uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+            }
             if (uri == null) {
                 uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
             }
-            player = new MediaPlayer();
-            player.setDataSource(this, uri);
+            try {
+                player = new MediaPlayer();
+                player.setDataSource(this, uri);
+            } catch (Exception badUri) {
+                // 自定义铃声失效（文件被删/URI 过期）：释放后回落系统默认重试
+                AlarmDiagnostics.record(this, "ring_audio", planId, null,
+                        -1, System.currentTimeMillis(), "fallback",
+                        "custom ringtone failed, using default: "
+                                + AlarmDiagnostics.exceptionSummary(badUri));
+                releasePlayer();
+                uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                if (uri == null) {
+                    uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+                }
+                player = new MediaPlayer();
+                player.setDataSource(this, uri);
+            }
             player.setAudioAttributes(new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -207,7 +252,12 @@ public class RingtoneService extends Service {
             player.setLooping(true);
             player.prepare();
             player.start();
+            AlarmDiagnostics.record(this, "ring_audio", planId, null,
+                    -1, System.currentTimeMillis(), "started", "MediaPlayer.start returned");
         } catch (Exception e) {
+            AlarmDiagnostics.record(this, "ring_audio", planId, null,
+                    -1, System.currentTimeMillis(), "failed",
+                    AlarmDiagnostics.exceptionSummary(e));
             if (player != null) {
                 player.release();
                 player = null;
@@ -266,6 +316,8 @@ public class RingtoneService extends Service {
     }
 
     private void stopRinging() {
+        AlarmDiagnostics.record(this, "ring_stop", planId, null,
+                -1, System.currentTimeMillis(), "start", "stopRinging");
         if (rampHandler != null) {
             rampHandler.removeCallbacksAndMessages(null);
             rampHandler = null;
@@ -281,6 +333,8 @@ public class RingtoneService extends Service {
             stopForeground(true);
         }
         stopSelf();
+        AlarmDiagnostics.record(this, "ring_stop", planId, null,
+                -1, System.currentTimeMillis(), "complete", "stopSelf called");
     }
 
     @Override
