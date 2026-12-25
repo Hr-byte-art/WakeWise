@@ -10,7 +10,6 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
-import android.net.wifi.WifiNetworkSpecifier;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -30,13 +29,13 @@ import com.wjh.wakewise.domain.WifiPrefs;
 /**
  * 出门/到达检测前台服务（WiFi 事件驱动，零轮询）。
  *
- * <p>关闹钟（{@link RingtoneService} 的 ACTION_STOP/ACK）时由挂接点启动：出门侧按
- * {@code TRANSPORT_WIFI} 注册一个 {@link ConnectivityManager.NetworkCallback}
- * （网络层事件、不读 SSID），把「断家网 ≥45 秒未回连」喂给
- * {@link DepartureStateMachine} 判出门并上报 {@code USER_LEFT_HOME}；到达侧仅在
- * API 31+ 且公司 SSID 已手填时，另注册按 {@code setSsid(公司SSID)} 匹配的第二个
- * callback，连上公司网即上报 {@code USER_ARRIVED} 并收摊。90 分钟无结论自动
- * stopSelf（不报出门）。</p>
+ * <p>关闹钟（{@link RingtoneService} 的 ACTION_STOP/ACK）时由挂接点启动：按
+ * {@code TRANSPORT_WIFI} 注册一个泛 {@link ConnectivityManager.NetworkCallback}
+ * （网络层事件、不读 SSID），出门侧把「断家网 ≥45 秒未回连」喂给
+ * {@link DepartureStateMachine} 判出门并上报 {@code USER_LEFT_HOME}；到达侧在
+ * 公司 SSID 已手填时启用——同一个回调的 onAvailable 里探当前 SSID 与目的地
+ * 比对（{@link ArrivalSsidPolicy}），匹配即上报 {@code USER_ARRIVED} 并收摊。
+ * 90 分钟无结论自动 stopSelf（不报出门）。</p>
  *
  * <p><b>红线（闹钟主链路保护）：任何异常静默——启动失败、监听注册失败、探针失败、
  * 超时，绝不影响闹钟主链路。</b>本服务在关闹钟之后才启动，所有副作用（升前台、
@@ -58,6 +57,12 @@ import com.wjh.wakewise.domain.WifiPrefs;
  * <p>已知局限（设计接受，手动打卡兜底）：家内多 AP 异名 SSID 时，从家网切到其它
  * WiFi 会被当作家网断连而误判出门；探针拿不到 SSID 的机型（见
  * {@link CurrentSsidProbe} 的真机验证项）出门/到达自动判定整体降级为手动。</p>
+ *
+ * <p>出门时刻精度边界（2026-12-25 真机对照）：WiFi 断连测的是"离开家网覆盖"，
+ * 不是"跨出家门"——路由覆盖超出楼道时，人已出门而手机仍连着，记录晚于真实
+ * 出门（实测约 +5~8 分钟；45 秒宽限不是该误差来源）。系统性偏晚对 PREP 比率
+ * 学习的影响部分被收缩平滑吸收；需要精确的早晨点通知栏打卡（手动优先，
+ * first-write-wins）。</p>
  */
 public class DepartureTrackerService extends Service {
 
@@ -78,7 +83,6 @@ public class DepartureTrackerService extends Service {
     private Runnable timeoutTask;
     private Runnable graceTask;
     private ConnectivityManager.NetworkCallback departureCallback;
-    private ConnectivityManager.NetworkCallback arrivalCallback;
     /** 收摊后的回调护栏：stopSelf 到 onDestroy 之间迟到的事件不再改状态、不再上报。 */
     private boolean finished;
 
@@ -128,7 +132,10 @@ public class DepartureTrackerService extends Service {
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
-        planId = intent == null ? null : intent.getStringExtra(AlarmReceiver.EXTRA_PLAN_ID);
+        String fromIntent = intent == null ? null : intent.getStringExtra(AlarmReceiver.EXTRA_PLAN_ID);
+        if (fromIntent != null && !fromIntent.isEmpty()) {
+            planId = fromIntent;
+        }
         // startForegroundService 契约：5 秒内必须升前台，即使 planId 为空也不能拖
         startForegroundQuietly();
         if (planId == null || planId.isEmpty()) {
@@ -139,8 +146,11 @@ public class DepartureTrackerService extends Service {
         initHomeSsidAndState();
         armTimeout();
         registerDepartureCallback();
-        registerArrivalCallbackIfSupported();
-        return START_NOT_STICKY;
+        // 粘性重建：2026-12-25 真机实证 o-kill(4008) 会收走进程（到达窗口内），
+        // 到达侧样本随回调全丢。重建后 intent 为 null（planId 靠成员/新 intent 恢复），
+        // 幂等重装配 + eventId 去重兜底，多活 90 分钟的代价可接受；正常收摊路径
+        // 仍由 finishTracking/stopSelf 主动停，粘性不影响。
+        return START_STICKY;
     }
 
     // -------------------------------------------------------------- 启动装配
@@ -212,8 +222,6 @@ public class DepartureTrackerService extends Service {
         removeTasks();
         unregisterQuietly(departureCallback);
         departureCallback = null;
-        unregisterQuietly(arrivalCallback);
-        arrivalCallback = null;
         state = DepartureStateMachine.State.NOT_CONNECTED;
         lastLostAt = 0L;
         lastLostWallAt = 0L;
@@ -255,10 +263,14 @@ public class DepartureTrackerService extends Service {
         }
     }
 
-    /** WiFi 网络可用：探当前 SSID 归属，家网 → 回连/连上事件；非家网/探不到 → 忽略。 */
+    /** WiFi 网络可用：先做出到侧判定（目的地 → 到达收摊），再探家网归属驱动状态机。 */
     private void onWifiUp() {
         if (finished) {
             return;
+        }
+        checkArrivalOnWifiUp();
+        if (finished) {
+            return; // 到达已收摊：不再驱动出门状态机
         }
         try {
             String home = WifiPrefs.getHomeSsid(this);
@@ -287,54 +299,38 @@ public class DepartureTrackerService extends Service {
         feed(DepartureStateMachine.Event.WIFI_LOST);
     }
 
-    // ------------------------------------------------------- 到达侧监听注册
+    // ------------------------------------------------------- 到达侧判定
 
     /**
-     * 到达侧：仅 API 31+ 且公司 SSID 已手填（公司只手填不自动学）。任一不满足或
-     * 注册失败 → 到达静默跳过（spec 降级语义）。
+     * 到达侧：公司 SSID 已手填时启用（公司只手填不自动学）——判定不再单独注册
+     * specifier 回调，而是与出门侧共用同一个泛 WiFi 回调：{@link #onWifiUp()}
+     * 探当前 SSID，经 {@link ArrivalSsidPolicy} 与目的地比对，匹配即到达。
      *
-     * <p>API 口径说明（实现期修正，与 brief 措辞不同处）：按 SSID 匹配的
-     * {@code NetworkRequest} 无直接公开 setter——brief 所写的
-     * {@code NetworkRequest.Builder().setSsid(...)} 在公开 SDK 中不存在（已对照
-     * android-31~36 平台 stub 核实），公开路径是 API 29+ 的
-     * {@link WifiNetworkSpecifier}（经 {@code setNetworkSpecifier} 注入）。 specifier
-     * 网络不提供互联网能力，必须 removeCapability(NET_CAPABILITY_INTERNET)，
-     * 否则 {@code registerNetworkCallback} 抛
-     * {@code InvalidNetworkRequestException}。真机行为（OEM 是否放行 specifier
-     * 回调）仍是真机验证项。</p>
+     * <p>2026-12-25 真机实证淘汰旧方案（{@code WifiNetworkSpecifier} 按 SSID
+     * 请求网络）：对"启动时已连目标网"不补发 {@code onAvailable}（specifier
+     * 语义是请求新网络而非监听存量网络），且注册链路长、OEM 行为不可测——
+     * 真实上班晨 {@code USER_ARRIVED} 未触发。泛回调 + 探针比对与出门侧
+     * 同一模式（出门今晨已真机验证通过），少一条注册、少一类 OEM 差异。</p>
      */
-    private void registerArrivalCallbackIfSupported() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            return;
-        }
-        // 目的地 WiFi 是「这个闹钟自己的」属性（不同闹钟不同目的地），从闹钟读而非全局配置
-        String work = resolveAlarmDestSsid(planId);
-        if (work == null) {
+    private boolean arrivalEnabled() {
+        return resolveAlarmDestSsid(planId) != null;
+    }
+
+    /** 泛回调 onAvailable 时到达侧判定：当前 SSID == 目的地 → 到达收摊。 */
+    private void checkArrivalOnWifiUp() {
+        if (finished || !arrivalEnabled()) {
             return;
         }
         try {
-            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
-            if (cm == null) {
-                return;
+            boolean arrived = ArrivalSsidPolicy.isArrived(
+                    CurrentSsidProbe.currentSsid(this),
+                    resolveAlarmDestSsid(planId),
+                    WifiPrefs.getHomeSsid(this));
+            if (arrived) {
+                onArrivedAtWork();
             }
-            NetworkRequest request = new NetworkRequest.Builder()
-                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                    // WifiNetworkSpecifier 网络无互联网能力，不摘该 capability 注册即抛
-                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    .setNetworkSpecifier(new WifiNetworkSpecifier.Builder()
-                            .setSsid(work)
-                            .build())
-                    .build();
-            arrivalCallback = new ConnectivityManager.NetworkCallback() {
-                @Override
-                public void onAvailable(@NonNull Network network) {
-                    onArrivedAtWork();
-                }
-            };
-            cm.registerNetworkCallback(request, arrivalCallback, handler);
         } catch (Exception ignored) {
-            arrivalCallback = null;
-            // SSID 匹配注册失败（OEM 拦截/权限矩阵待真机核实）：到达静默跳过
+            // 探针/读配置失败：本次不判，等下一次 onAvailable（红线：异常不影响出门侧）
         }
     }
 
@@ -426,10 +422,11 @@ public class DepartureTrackerService extends Service {
                 LocalEventReporter.report(this, planId, EVENT_USER_LEFT_HOME,
                         java.time.Instant.ofEpochMilli(leftHomeAt));
             }
-            // 判出门即终态：撤掉出门侧监听省电；到达侧未启用时不再有可检测目标，收摊
+            // 判出门即终态：撤掉出门侧监听省电；到达侧未启用（未配目的地 SSID）时
+            // 不再有可检测目标，收摊。到达侧判定复用同一个泛回调，无需单独撤
             unregisterQuietly(departureCallback);
             departureCallback = null;
-            if (arrivalCallback == null) {
+            if (!arrivalEnabled()) {
                 finishTracking();
             }
         }
@@ -514,8 +511,6 @@ public class DepartureTrackerService extends Service {
         removeTasks();
         unregisterQuietly(departureCallback);
         departureCallback = null;
-        unregisterQuietly(arrivalCallback);
-        arrivalCallback = null;
         try {
             NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID);
         } catch (Exception ignored) {
