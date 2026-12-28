@@ -101,6 +101,11 @@ public class Wiring {
         store.inTx(() -> orchestrator.recordDeviceEvent(eventId, planId, type, occurredAtText));
     }
 
+    /** 删除晨间记录（wake_history + 关联事件）并重算行为学习校准（事务内）。 */
+    public boolean deleteWakeHistory(String planId) {
+        return store.inTx(() -> orchestrator.deleteWakeHistory(planId));
+    }
+
     // ------------------------------------------------------------------ 本地画像（单机版无注册登录）
 
     private static final String PROFILE_PREFS = "wakewise_profile";

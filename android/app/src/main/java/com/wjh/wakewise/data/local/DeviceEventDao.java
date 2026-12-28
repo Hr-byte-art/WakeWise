@@ -14,4 +14,8 @@ public interface DeviceEventDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     long insert(DeviceEventEntity event);
+
+    /** 晨间记录删除时联动清理该计划的事件流水。 */
+    @Query("DELETE FROM device_events WHERE planId = :planId")
+    int deleteByPlanId(String planId);
 }

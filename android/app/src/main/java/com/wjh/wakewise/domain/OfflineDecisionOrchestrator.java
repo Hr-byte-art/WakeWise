@@ -383,6 +383,58 @@ public class OfflineDecisionOrchestrator {
         }
     }
 
+    /**
+     * 删除一条晨间记录（wake_history + 该计划 device_events）并重算行为学习校准。
+     *
+     * <p>用户清理脏数据入口：被删样本不再参与 WAKE_LATENCY / PREP_DURATION /
+     * COMMUTE_DURATION 估计（重算立即反映到下次评估先验）。校准任何失败都不影响
+     * 删除事实（"AI 可以失败，闹钟不能"）；未知计划返回 false 且不改数据。</p>
+     *
+     * @return 记录存在且已删除
+     */
+    public boolean deleteWakeHistory(String planId) {
+        if (planId == null) {
+            return false;
+        }
+        com.wjh.wakewise.core.history.WakeHistory existing = store.findWakeHistoryByPlanId(planId);
+        if (existing == null) {
+            return false;
+        }
+        store.deleteWakeHistoryByPlanId(planId);
+        store.deleteEventsByPlanId(planId);
+        try {
+            recalibrateWakeLatency();
+        } catch (Exception ignored) {
+            // 校准失败只留下旧估计：增强链路不影响删除事实
+        }
+        try {
+            recalibratePrepDuration();
+        } catch (Exception ignored) {
+            // 同上
+        }
+        try {
+            recalibrateCommuteDuration();
+        } catch (Exception ignored) {
+            // 同上
+        }
+        // 通勤样本删光时全局重算发现不了该分段（它按剩余样本派生 alarmIds）：
+        // 显式重算该闹钟分段，0 样本回退到未校准；规则已删则直接清掉旧行
+        String alarmId = existing.getAlarmId();
+        if (alarmId != null) {
+            try {
+                AlarmRule rule = store.findRuleByAlarmId(alarmId);
+                if (rule != null && rule.getCommuteMinutes() > 0) {
+                    recalibrateCommuteDurationForAlarm(alarmId, rule.getCommuteMinutes());
+                } else {
+                    store.deleteBehaviorLearning(segmentKeyForAlarm(alarmId), "COMMUTE_DURATION");
+                }
+            } catch (Exception ignored) {
+                // 同上
+            }
+        }
+        return true;
+    }
+
     // ------------------------------------------------------------------ 行为学习（对应 BehaviorLearningService）
 
     /** 事件驱动的重算入口：DISMISSED 重算起床延迟，USER_LEFT_HOME 重算准备时长，USER_ARRIVED 重算通勤时长。 */
@@ -651,6 +703,14 @@ public class OfflineDecisionOrchestrator {
         boolean eventExists(String eventId);
 
         void insertEvent(String eventId, String planId, String type, Instant occurredAt, Instant receivedAt);
+
+        /** 删除晨间记录（用户清理脏数据入口）：删 wake_history 行 + 该 planId 的 device_events。 */
+        void deleteWakeHistoryByPlanId(String planId);
+
+        void deleteEventsByPlanId(String planId);
+
+        /** 删除某分段的行为学习行（样本删光且无规则可重算时兜底清掉旧估计）。 */
+        void deleteBehaviorLearning(String segmentKey, String featureKey);
 
         record BehaviorRow(String featureKey, double estimate, double variance,
                            int sampleCount, String algorithmVersion) {

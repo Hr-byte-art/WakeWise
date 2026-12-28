@@ -40,6 +40,10 @@ public interface WakeHistoryDao {
     @Update
     int update(WakeHistoryEntity history);
 
+    /** 晨间记录删除（用户清理脏数据入口）：按 planId 删行。 */
+    @Query("DELETE FROM wake_history WHERE planId = :planId")
+    int deleteByPlanId(String planId);
+
     /** 统计：某时刻起的全部记录（调用方按 outcome 聚合）。 */
     @Query("SELECT * FROM wake_history WHERE scheduledAt >= :sinceMillis ORDER BY scheduledAt DESC")
     List<WakeHistoryEntity> since(long sinceMillis);

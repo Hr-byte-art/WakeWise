@@ -166,6 +166,11 @@
     <string name="records_snoozes">贪睡：%1$d 次</string>
     <string name="records_prep">准备：%1$d 分钟</string>
     <string name="records_commute">通勤：%1$d 分钟</string>
+    <string name="records_delete">删除</string>
+    <string name="records_delete_title">删除晨间记录</string>
+    <string name="records_delete_message">删除后这条记录将从行为学习校准中移除，且无法恢复。确定删除吗？</string>
+    <string name="records_delete_done">已删除，行为学习已重新校准</string>
+    <string name="records_delete_failed">删除失败，请重试</string>
     <string name="btn_logout">退出登录</string>
     <string name="stats_home_address">常驻地址（家）</string>
     <string name="stats_home_value">常驻地址（家）：%1$s</string>

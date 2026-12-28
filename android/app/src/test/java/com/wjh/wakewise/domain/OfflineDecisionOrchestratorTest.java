@@ -356,6 +356,95 @@ public class OfflineDecisionOrchestratorTest {
         assertThat(store.behavior.get("COMMUTE_DURATION")).isNull();
     }
 
+    // ------------------------------------------------------------------ 晨间记录删除（脏数据清理 → 重算校准）
+
+    private WakeHistory sampleHistory(String planId, String alarmId, Instant scheduled,
+                                      Instant triggered, Instant dismissed,
+                                      Instant leftHome, Instant arrived) {
+        WakeHistory h = new WakeHistory();
+        h.setId("wh-" + planId);
+        h.setAlarmId(alarmId);
+        h.setPlanId(planId);
+        h.setScheduledAt(scheduled);
+        h.setTriggeredAt(triggered);
+        h.setDismissedAt(dismissed);
+        h.setLeftHomeAt(leftHome);
+        h.setArrivedAt(arrived);
+        return h;
+    }
+
+    @Test
+    public void deleteWakeHistoryRemovesSampleAndRecalibratesLatency() {
+        // 两条延迟样本（3 分钟 / 9 分钟），删除一条后 WAKE_LATENCY 样本数 2 → 1
+        store.wakeHistoriesByPlan.put("plan-a", sampleHistory("plan-a", "alarm-1",
+                NOW, NOW, NOW.plusSeconds(180), null, null));
+        store.wakeHistoriesByPlan.put("plan-b", sampleHistory("plan-b", "alarm-1",
+                NOW.plusSeconds(86400), NOW.plusSeconds(86400),
+                NOW.plusSeconds(86400 + 540), null, null));
+        store.events.put("evt-a1", "ALARM_DISMISSED");
+        store.eventPlans.put("evt-a1", "plan-a");
+        orchestrator.recalibrateWakeLatency();
+        assertThat(store.behavior.get("WAKE_LATENCY").sampleCount()).isEqualTo(2);
+
+        boolean deleted = orchestrator.deleteWakeHistory("plan-a");
+
+        assertThat(deleted).isTrue();
+        assertThat(store.wakeHistoriesByPlan).doesNotContainKey("plan-a");
+        assertThat(store.events).doesNotContainKey("evt-a1");
+        assertThat(store.wakeHistoriesByPlan).containsKey("plan-b");
+        assertThat(store.behavior.get("WAKE_LATENCY").sampleCount()).isEqualTo(1);
+    }
+
+    @Test
+    public void deletingOnlyPrepSampleResetsPrepCalibration() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1); // prep 30 分钟
+        store.wakeHistoriesByPlan.put("plan-p", sampleHistory("plan-p", "alarm-1",
+                NOW, NOW, NOW.plusSeconds(60), NOW.plusSeconds(60 + 480), null));
+        orchestrator.recalibratePrepDuration();
+        assertThat(store.behavior.get("PREP_DURATION").sampleCount()).isEqualTo(1);
+
+        orchestrator.deleteWakeHistory("plan-p");
+
+        OfflineDecisionOrchestrator.Store.BehaviorRow prep = store.behavior.get("PREP_DURATION");
+        assertThat(prep).isNotNull();
+        assertThat(prep.sampleCount()).isZero();
+        // 样本数不足门槛：next priors 不再注入准备校准
+        assertThat(orchestrator.priorsFor("alarm-1").prepSampleCount()).isZero();
+    }
+
+    @Test
+    public void deletingClosestCommuteSampleResetsThatAlarmsSegment() {
+        Alarm alarm = arriveByAlarm();
+        saveRule(alarm, 1); // commute 40 分钟
+        store.wakeHistoriesByPlan.put("plan-c", sampleHistory("plan-c", "alarm-1",
+                NOW, NOW, NOW.plusSeconds(60), NOW.plusSeconds(120),
+                NOW.plusSeconds(120 + 3600))); // 实际通勤 60 分钟 → 比率 1.5
+        orchestrator.recalibrateCommuteDuration();
+        assertThat(store.behavior.get("ALARM:alarm-1|COMMUTE_DURATION").sampleCount()).isEqualTo(1);
+
+        orchestrator.deleteWakeHistory("plan-c");
+
+        // 样本删光：该段回到未校准（0 样本），priors 不再注入
+        OfflineDecisionOrchestrator.Store.BehaviorRow seg =
+                store.behavior.get("ALARM:alarm-1|COMMUTE_DURATION");
+        assertThat(seg).isNotNull();
+        assertThat(seg.sampleCount()).isZero();
+        assertThat(orchestrator.priorsFor("alarm-1").commuteSampleCount()).isZero();
+    }
+
+    @Test
+    public void deleteUnknownPlanReturnsFalseAndLeavesSamplesUntouched() {
+        store.wakeHistoriesByPlan.put("plan-x", sampleHistory("plan-x", "alarm-1",
+                NOW, NOW, NOW.plusSeconds(180), null, null));
+        orchestrator.recalibrateWakeLatency();
+
+        assertThat(orchestrator.deleteWakeHistory("no-such-plan")).isFalse();
+
+        assertThat(store.wakeHistoriesByPlan).containsKey("plan-x");
+        assertThat(store.behavior.get("WAKE_LATENCY").sampleCount()).isEqualTo(1);
+    }
+
     @Test
     public void priorsForAlarmInjectsOnlyThatAlarmsCommuteRatio() {
         store.behavior.put("ALARM:alarm-1|COMMUTE_DURATION",
@@ -582,6 +671,7 @@ public class OfflineDecisionOrchestratorTest {
         final Map<String, WakeHistory> wakeHistories = new LinkedHashMap<>();
         final Map<String, WakeHistory> wakeHistoriesByPlan = new LinkedHashMap<>();
         final Map<String, String> events = new LinkedHashMap<>();
+        final Map<String, String> eventPlans = new LinkedHashMap<>();
         final Map<String, OfflineDecisionOrchestrator.Store.BehaviorRow> behavior = new HashMap<>();
         final Map<String, Instant> nextTriggerByAlarm = new HashMap<>();
         int behaviorInserts = 0;
@@ -735,6 +825,30 @@ public class OfflineDecisionOrchestratorTest {
         public void insertEvent(String eventId, String planId, String type,
                                  Instant occurredAt, Instant receivedAt) {
             events.put(eventId, type);
+            eventPlans.put(eventId, planId);
+        }
+
+        @Override
+        public void deleteWakeHistoryByPlanId(String planId) {
+            wakeHistoriesByPlan.remove(planId);
+        }
+
+        @Override
+        public void deleteEventsByPlanId(String planId) {
+            eventPlans.entrySet().removeIf(e -> {
+                if (java.util.Objects.equals(planId, e.getValue())) {
+                    events.remove(e.getKey());
+                    return true;
+                }
+                return false;
+            });
+        }
+
+        @Override
+        public void deleteBehaviorLearning(String segmentKey, String featureKey) {
+            String key = BehaviorLearningEntity.SEGMENT_ALL.equals(segmentKey)
+                    ? featureKey : segmentKey + "|" + featureKey;
+            behavior.remove(key);
         }
 
         @Override

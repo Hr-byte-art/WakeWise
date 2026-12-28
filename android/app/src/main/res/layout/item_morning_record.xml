@@ -76,5 +76,16 @@
             android:layout_marginTop="5dp"
             android:textColor="@color/text_primary"
             android:textSize="13sp" />
+
+        <!-- 删除入口：清理脏数据（同步从行为学习校准移除该样本） -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_delete"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:layout_marginTop="4dp"
+            android:minWidth="0dp"
+            android:text="@string/records_delete" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

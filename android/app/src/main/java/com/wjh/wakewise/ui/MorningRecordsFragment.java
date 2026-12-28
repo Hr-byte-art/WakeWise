@@ -1,5 +1,6 @@
 package com.wjh.wakewise.ui;
 
+import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.content.Context;
 import android.os.Bundle;
@@ -7,6 +8,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
+import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
@@ -392,6 +394,42 @@ public class MorningRecordsFragment extends Fragment {
         item.txtSnoozes.setText(getString(R.string.records_snoozes, Math.max(0, record.snoozeCount)));
         bindDuration(item.txtPrep, R.string.records_prep, record.dismissedAt, record.leftHomeAt);
         bindDuration(item.txtCommute, R.string.records_commute, record.leftHomeAt, record.arrivedAt);
+        item.btnDelete.setOnClickListener(v -> confirmDeleteRecord(record));
+    }
+
+    /** 删除脏记录确认：删掉后同步从行为学习校准移除该样本（见 Wiring.deleteWakeHistory）。 */
+    private void confirmDeleteRecord(WakeHistoryEntity record) {
+        new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.records_delete_title)
+                .setMessage(R.string.records_delete_message)
+                .setPositiveButton(R.string.delete, (dialog, which) -> deleteRecord(record))
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void deleteRecord(WakeHistoryEntity record) {
+        Context context = requireContext();
+        Async.run(() -> {
+            boolean deleted;
+            try {
+                deleted = com.wjh.wakewise.domain.Wiring.get(context)
+                        .deleteWakeHistory(record.planId);
+            } catch (Exception e) {
+                deleted = false;
+            }
+            boolean ok = deleted;
+            Async.main(() -> {
+                if (binding == null) {
+                    return;
+                }
+                Toast.makeText(context,
+                        ok ? R.string.records_delete_done : R.string.records_delete_failed,
+                        Toast.LENGTH_SHORT).show();
+                if (ok) {
+                    restartQuery();
+                }
+            });
+        });
     }
 
     private void bindDuration(android.widget.TextView view, int label, Long start, Long end) {

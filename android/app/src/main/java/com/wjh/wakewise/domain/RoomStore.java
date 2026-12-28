@@ -183,6 +183,21 @@ public class RoomStore implements OfflineDecisionOrchestrator.Store {
         db.deviceEventDao().insert(e);
     }
 
+    @Override
+    public void deleteWakeHistoryByPlanId(String planId) {
+        db.wakeHistoryDao().deleteByPlanId(planId);
+    }
+
+    @Override
+    public void deleteEventsByPlanId(String planId) {
+        db.deviceEventDao().deleteByPlanId(planId);
+    }
+
+    @Override
+    public void deleteBehaviorLearning(String segmentKey, String featureKey) {
+        db.behaviorLearningDao().delete(segmentKey, featureKey);
+    }
+
     // ------------------------------------------------------------------ 行为学习
 
     @Override
