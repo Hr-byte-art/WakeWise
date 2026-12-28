@@ -422,11 +422,15 @@ public class DepartureTrackerService extends Service {
                 LocalEventReporter.report(this, planId, EVENT_USER_LEFT_HOME,
                         java.time.Instant.ofEpochMilli(leftHomeAt));
             }
-            // 判出门即终态：撤掉出门侧监听省电；到达侧未启用（未配目的地 SSID）时
-            // 不再有可检测目标，收摊。到达侧判定复用同一个泛回调，无需单独撤
-            unregisterQuietly(departureCallback);
-            departureCallback = null;
-            if (!arrivalEnabled()) {
+            // 判出门即终态。2026-12-28 真机实证修正：泛回调同时承担到达判定
+            // （2026-12-25 到达修复引入），出门后到达侧启用时必须保留——无差别
+            // 撤会把到达判定一起带走（出门 09:06 报完后回调已死，到公司连上网
+            // 再无 onAvailable，USER_ARRIVED 永远等不到）。未配目的地才撤，维持省电
+            if (DepartureCallbackLifecycle.keepCallbackAfterLeftHome(arrivalEnabled())) {
+                // 保留回调：到达判定仍需它触发（onWifiUp → checkArrivalOnWifiUp）
+            } else {
+                unregisterQuietly(departureCallback);
+                departureCallback = null;
                 finishTracking();
             }
         }
