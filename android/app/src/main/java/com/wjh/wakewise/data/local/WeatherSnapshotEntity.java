@@ -58,6 +58,12 @@ public class WeatherSnapshotEntity {
     /** 晚间（19:00 起）平均体感（℃）；缺测哨兵 999。 */
     public double eveningApparentC = 999.0;
 
+    /** 晨间窗口最低气温（℃）；缺测哨兵 999（v14 起）。 */
+    public double morningTempMinC = 999.0;
+
+    /** 晨间窗口最高气温（℃）；缺测哨兵 999（v14 起）。 */
+    public double morningTempMaxC = 999.0;
+
     public String alertLevel;
 
     public double qualityScore = 0.95;

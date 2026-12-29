@@ -41,6 +41,37 @@ public class MorningWeatherAggregatorTest {
     }
 
     @Test
+    public void morningTemperatureRangeOnlyCountsWindowHours() {
+        // 窗外 04:00 的 -9 / 10:00 的 20 不参与区间；窗内 -1 / 0 / 4 → 区间 -1~4
+        OpenMeteoClient.HourlyForecast hourly = forecast(
+                List.of("2026-11-17T04:00", "2026-11-17T05:00", "2026-11-17T07:00",
+                        "2026-11-17T09:00", "2026-11-17T10:00"),
+                List.of(-9.0, -1.0, 0.0, 4.0, 20.0),
+                List.of(0, 0, 0, 0, 0),
+                List.of(0.0, 0.0, 0.0, 0.0, 0.0),
+                List.of(1, 1, 1, 1, 1));
+
+        Optional<MorningWeatherAggregator.Snapshot> snapshot = MorningWeatherAggregator.aggregate(hourly);
+
+        assertThat(snapshot).isPresent();
+        assertThat(snapshot.get().morningTempMinC()).isEqualTo(-1.0);
+        assertThat(snapshot.get().morningTempMaxC()).isEqualTo(4.0);
+        WeatherRisk risk = MorningWeatherAggregator.toRisk(snapshot.get());
+        assertThat(risk.hasMorningRange()).isTrue();
+        assertThat(risk.morningTempMinC()).isEqualTo(-1.0);
+        assertThat(risk.morningTempMaxC()).isEqualTo(4.0);
+    }
+
+    @Test
+    public void legacySnapshotWithoutRangeFallsBackToSingleTemperature() {
+        // 5 参兼容构造（旧缓存/旧回放）：无区间，hasMorningRange=false，展示回落单一均值
+        MorningWeatherAggregator.Snapshot legacy = new MorningWeatherAggregator.Snapshot(20, 0.0, 0.0, 0, null);
+        WeatherRisk risk = MorningWeatherAggregator.toRisk(legacy);
+        assertThat(risk.hasMorningRange()).isFalse();
+        assertThat(risk.morningTempMinC()).isEqualTo(WeatherRisk.TEMP_MISSING);
+    }
+
+    @Test
     public void thunderstormCodeSetsWarningAlert() {
         OpenMeteoClient.HourlyForecast hourly = forecast(
                 List.of("2026-11-17T07:00"), List.of(20.0), List.of(70), List.of(6.0), List.of(95));

@@ -55,6 +55,9 @@ dependencies {
     // 免服务器单机版：core 纯逻辑层依赖（ULID 与后端 Ids 同源）
     implementation 'com.github.f4b6a3:ulid-creator:5.2.3'
 
+    // 高德 Android 地图 SDK（地图选点页；SDK key 由用户在设置页填写，未配置时回落文字搜索）
+    implementation 'com.amap.api:3dmap:10.0.600'
+
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.assertj:assertj-core:3.26.3'
     testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'

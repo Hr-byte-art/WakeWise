@@ -36,6 +36,28 @@ public final class AmapResponseParser {
         return address.isBlank() ? Optional.empty() : Optional.of(address);
     }
 
+    /**
+     * 逆地理编码 → 城市名（regeocode.addressComponent：city 为空时回落 province，
+     * 如直辖市 / 省直辖县级市；空串也视为缺失）。失败或空返回 empty。
+     */
+    public static Optional<String> extractRegeocodeCity(JsonObject root) {
+        if (root == null || !"1".equals(text(root, "status"))) {
+            return Optional.empty();
+        }
+        JsonObject regeocode = optObject(root, "regeocode");
+        JsonObject component = optObject(regeocode, "addressComponent");
+        if (component == null) {
+            return Optional.empty();
+        }
+        // 高德在直辖市/省直辖县的 city 字段返回空数组 []（不是空串），
+        // 不能直接 getAsString（Gson 会抛 IllegalStateException）
+        String city = scalarText(component, "city").trim();
+        if (city.isEmpty()) {
+            city = scalarText(component, "province").trim();
+        }
+        return city.isEmpty() ? Optional.empty() : Optional.of(city);
+    }
+
     /** v3 步行/驾车：route.paths[0].duration（秒）。 */
     public static Optional<Integer> extractPathsDuration(JsonObject root) {
         if (root == null || !"1".equals(text(root, "status"))) {
@@ -134,6 +156,18 @@ public final class AmapResponseParser {
         // 高德真实响应里 temperature/humidity 等是字符串（"5"），但也兼容数字型 fixture
         String value = node.getAsString();
         return value == null || value.isBlank() ? Optional.empty() : Optional.of(value);
+    }
+
+    /** 只接受标量节点（字符串/数字）；数组（如高德 city: []）与对象视为缺失。 */
+    private static String scalarText(JsonObject obj, String member) {
+        if (obj == null) {
+            return "";
+        }
+        JsonElement node = obj.get(member);
+        if (node == null || node.isJsonNull() || !node.isJsonPrimitive()) {
+            return "";
+        }
+        return node.getAsString();
     }
 
     private static String text(JsonObject obj, String member) {

@@ -1,11 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="primary">#3B5BDB</color>
-    <color name="primary_dark">#2C4399</color>
+    <!-- 极简风设计变量：暖白画布 + 纯白卡片 + 墨黑单一强调 + 1px 细线 -->
+    <color name="primary">#141414</color>
+    <color name="primary_dark">#F6F6F4</color>
     <color name="surface_light">#FFFFFF</color>
-    <color name="background_light">#F4F6FB</color>
-    <color name="text_primary">#1A1D29</color>
-    <color name="me_panel_background">#E8F5E9</color>
+    <color name="background_light">#F6F6F4</color>
+    <color name="text_primary">#141414</color>
+    <color name="text_secondary">#6E6E6A</color>
+    <color name="text_tertiary">#A0A09B</color>
+    <color name="line">#ECECE7</color>
+    <color name="line_strong">#DDDDD6</color>
+    <color name="pill_bg">#E9E9E4</color>
+    <color name="warn">#B5541C</color>
+    <color name="warn_bg">#FBF1E8</color>
+    <color name="me_panel_background">#F6F6F4</color>
+    <!-- 响铃页自成一体的深色舞台 -->
     <color name="ring_background">#10131C</color>
     <color name="ring_accent">#FFB020</color>
     <color name="ring_brief_text">#DEFFFFFF</color>

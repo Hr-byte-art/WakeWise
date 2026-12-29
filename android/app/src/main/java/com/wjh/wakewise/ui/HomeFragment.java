@@ -46,6 +46,8 @@ public class HomeFragment extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
                              @Nullable Bundle savedInstanceState) {
         binding = FragmentHomeBinding.inflate(inflater, container, false);
+        binding.txtTopDate.setText(java.time.LocalDate.now().format(
+                java.time.format.DateTimeFormatter.ofPattern("M月d日 · EEEE", Locale.CHINA)));
         binding.btnConfirm.setOnClickListener(v -> act(true));
         binding.btnRevert.setOnClickListener(v -> act(false));
         binding.btnOutfitWorn.setOnClickListener(v -> recordOutfitWorn());
@@ -187,8 +189,10 @@ public class HomeFragment extends Fragment {
             binding.txtWakeTime.setText("--:--");
             binding.txtEvent.setText(R.string.home_no_plan);
             binding.txtLeaveBy.setVisibility(View.GONE);
+            binding.labelPlan.setVisibility(View.GONE);
             binding.cardPlan.setVisibility(View.GONE);
         } else {
+            binding.labelPlan.setVisibility(View.VISIBLE);
             // 日期前缀跟计划走：明天才是"明早"，跨周末/隔几天要写实际星期（如"周一早上"），
             // 否则周五评估出下周一的计划时文案误导
             binding.txtWakeLabel.setText(wakeLabel(plan.wakeAt));
@@ -214,6 +218,7 @@ public class HomeFragment extends Fragment {
                     && plan.deltaMinutes != null && plan.deltaMinutes != 0;
             if (plan.planId != null && (awaiting || adjustable)) {
                 binding.cardPlan.setVisibility(View.VISIBLE);
+                binding.txtExplanation.setVisibility(View.VISIBLE);
                 binding.txtExplanation.setText(plan.explanation == null ? "" : plan.explanation);
                 binding.txtDelta.setText(plan.deltaMinutes == null ? ""
                         : (plan.deltaMinutes < 0
@@ -239,9 +244,18 @@ public class HomeFragment extends Fragment {
                     binding.txtReasons.setVisibility(View.GONE);
                 }
 
+                binding.rowPlanActions.setVisibility(View.VISIBLE);
                 binding.btnConfirm.setVisibility(awaiting ? View.VISIBLE : View.GONE);
                 binding.btnRevert.setVisibility(!awaiting && adjustable ? View.VISIBLE : View.GONE);
+            } else if (plan.planId != null) {
+                // 有计划但没有待确认/可调整项：卡片保持展示，给一句平静的结论
+                binding.cardPlan.setVisibility(View.VISIBLE);
+                binding.txtDelta.setText(R.string.home_plan_calm);
+                binding.txtReasons.setVisibility(View.GONE);
+                binding.txtExplanation.setVisibility(View.GONE);
+                binding.rowPlanActions.setVisibility(View.GONE);
             } else {
+                binding.labelPlan.setVisibility(View.GONE);
                 binding.cardPlan.setVisibility(View.GONE);
             }
         }
@@ -285,7 +299,9 @@ public class HomeFragment extends Fragment {
 
         if (context.weather != null || context.traffic != null) {
             binding.cardWeather.setVisibility(View.VISIBLE);
-            binding.txtWeather.setText(context.weather == null ? "" : context.weather.summary);
+            // 标题是「明早（05-10 点）平均」，与下方「现在」实况区分开，避免把两个时刻混着读
+            binding.txtWeather.setText(context.weather == null ? ""
+                    : getString(R.string.home_weather_title, context.weather.summary));
             String suggestion = context.weather == null
                     || context.weather.suggestions == null
                     || context.weather.suggestions.isEmpty()
@@ -306,8 +322,9 @@ public class HomeFragment extends Fragment {
                 if (detail.length() > 0) {
                     detail.append('\n');
                 }
-                // 预报明细：体感 · 风力 · 紫外线 · 湿度
-                detail.append(String.format(java.util.Locale.US, "体感 %.0f°C", risk.apparentTemperatureC()));
+                // 预报明细（明早 05-10 点）：平均气温 · 体感 · 风力 · 紫外线 · 湿度
+                detail.append(String.format(java.util.Locale.US, "明早 05-10 点：平均 %.0f°C · 体感 %.0f°C",
+                        risk.temperatureC(), risk.apparentTemperatureC()));
                 if (risk.windLevel() >= 2) {
                     detail.append(String.format(java.util.Locale.US, " · 风力 %d 级", risk.windLevel()));
                 }

@@ -42,6 +42,9 @@ public class SettingsFragment extends Fragment {
         binding.btnLlmClear.setOnClickListener(v -> putService("LLM", "clear"));
         binding.btnAmapDisable.setOnClickListener(v -> putService("AMAP", "disable"));
         binding.btnLlmDisable.setOnClickListener(v -> putService("LLM", "disable"));
+        binding.btnMapSdkSave.setOnClickListener(v -> saveMapSdk());
+        binding.btnMapSdkClear.setOnClickListener(v -> putService("MAPSDK", "clear"));
+        binding.btnMapSdkDisable.setOnClickListener(v -> putService("MAPSDK", "disable"));
         // 本页经 replace() 进入无 backstack，系统返回键默认会直接退出 App——拦截回主界面
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(),
                 new OnBackPressedCallback(true) {
@@ -77,6 +80,17 @@ public class SettingsFragment extends Fragment {
             binding.btnAmapDisable.setText(R.string.settings_disabled_now);
             binding.btnAmapDisable.setEnabled(false);
         }
+        // 地图 SDK key：有值 → 生效中；否则未启用或已禁用
+        boolean mapSdkActive = byok.mapSdkKey() != null;
+        if (mapSdkActive) {
+            binding.txtMapSdkStatus.setText(getString(R.string.settings_source_label, "你的配置生效中"));
+            binding.btnMapSdkDisable.setText(R.string.settings_disable);
+            binding.btnMapSdkDisable.setEnabled(true);
+        } else {
+            binding.txtMapSdkStatus.setText(getString(R.string.settings_source_label, "未启用或已禁用"));
+            binding.btnMapSdkDisable.setText(R.string.settings_disabled_now);
+            binding.btnMapSdkDisable.setEnabled(false);
+        }
         // LLM：端点完整 → 你的配置生效中；否则未启用或已禁用
         LlmEndpoint llm = byok.llmEndpoint();
         if (llm.complete()) {
@@ -102,6 +116,15 @@ public class SettingsFragment extends Fragment {
         putService("AMAP", "key:" + key);
     }
 
+    private void saveMapSdk() {
+        String key = text(binding.inputMapSdkKey);
+        if (key.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.error_fill_all, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        putService("MAPSDK", "key:" + key);
+    }
+
     private void saveLlm() {
         String baseUrl = text(binding.inputLlmBaseUrl);
         String apiKey = text(binding.inputLlmApiKey);
@@ -121,6 +144,8 @@ public class SettingsFragment extends Fragment {
             if ("clear".equals(action)) {
                 if ("AMAP".equals(service)) {
                     byok.clearAmap();
+                } else if ("MAPSDK".equals(service)) {
+                    byok.clearMapSdk();
                 } else {
                     byok.clearLlm();
                 }
@@ -128,11 +153,15 @@ public class SettingsFragment extends Fragment {
             } else if ("disable".equals(action)) {
                 if ("AMAP".equals(service)) {
                     byok.disableAmap();
+                } else if ("MAPSDK".equals(service)) {
+                    byok.disableMapSdk();
                 } else {
                     byok.disableLlm();
                 }
             } else if ("AMAP".equals(service)) {
                 byok.saveAmapKey(action.substring("key:".length()));
+            } else if ("MAPSDK".equals(service)) {
+                byok.saveMapSdkKey(action.substring("key:".length()));
             } else {
                 String[] parts = action.substring("llm:".length()).split("\u0000", -1);
                 byok.saveLlm(parts[0], parts.length > 1 ? parts[1] : "",
@@ -147,6 +176,8 @@ public class SettingsFragment extends Fragment {
                 // key 不回显：保存成功即清空输入
                 if ("AMAP".equals(service)) {
                     binding.inputAmapKey.setText("");
+                } else if ("MAPSDK".equals(service)) {
+                    binding.inputMapSdkKey.setText("");
                 } else {
                     binding.inputLlmBaseUrl.setText("");
                     binding.inputLlmApiKey.setText("");

@@ -39,6 +39,34 @@ public class AmapResponseParserTest {
     }
 
     @Test
+    public void regeocodeCityExtractsCityOrFallsBackToProvince() {
+        JsonObject withCity = json("""
+                {"status":"1","info":"OK","regeocode":{
+                  "formatted_address":"浙江省嘉兴市海宁市长安镇某路1号",
+                  "addressComponent":{"province":"浙江省","city":"嘉兴市","district":"海宁市"}}}
+                """);
+        assertThat(AmapResponseParser.extractRegeocodeCity(withCity)).contains("嘉兴市");
+
+        // 直辖市/省直辖县级市：city 为空数组或空串时回落 province
+        JsonObject municipality = json("""
+                {"status":"1","info":"OK","regeocode":{
+                  "formatted_address":"北京市朝阳区望京街道",
+                  "addressComponent":{"province":"北京市","city":[],"district":"朝阳区"}}}
+                """);
+        assertThat(AmapResponseParser.extractRegeocodeCity(municipality)).contains("北京市");
+
+        JsonObject directAdmin = json("""
+                {"status":"1","info":"OK","regeocode":{
+                  "addressComponent":{"province":"湖北省","city":"","district":"仙桃市"}}}
+                """);
+        assertThat(AmapResponseParser.extractRegeocodeCity(directAdmin)).contains("湖北省");
+
+        assertThat(AmapResponseParser.extractRegeocodeCity(json("{\"status\":\"0\"}")))
+                .isEmpty();
+        assertThat(AmapResponseParser.extractRegeocodeCity(null)).isEmpty();
+    }
+
+    @Test
     public void regeocodeExtractsFormattedAddress() {
         JsonObject root = json("""
                 {"status":"1","info":"OK","regeocode":{

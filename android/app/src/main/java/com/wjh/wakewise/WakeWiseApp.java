@@ -14,6 +14,14 @@ public class WakeWiseApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        // 高德地图 SDK 隐私合规：必须在初始化地图前声明已展示隐私政策并同意
+        // （本应用无独立隐私弹窗，按合规 SDK 要求直接声明）
+        try {
+            com.amap.api.maps.MapsInitializer.updatePrivacyShow(this, true, true);
+            com.amap.api.maps.MapsInitializer.updatePrivacyAgree(this, true);
+        } catch (Throwable ignored) {
+            // 地图 SDK 是增强能力：合规接口异常不阻塞启动（闹钟不能）
+        }
         createChannels();
         // 预热单机版总装（Room 建库 + Keystore 握手 ~400-700ms）：后台线程提前初始化，
         // 首页进来时 Wiring.get() 已就绪，不再卡首屏渲染关键路径

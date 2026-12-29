@@ -96,6 +96,24 @@ public class AmapClient {
         }
     }
 
+    /** "lng,lat" → 城市名（逆地理 addressComponent.city，空时回落 province）；失败返回 empty。 */
+    public Optional<String> reGeocodeCity(String lngLat, String key) {
+        if (key == null || key.isBlank() || lngLat == null || lngLat.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            HttpUrl url = HttpUrl.parse(reGeocodeUrl).newBuilder()
+                    .addQueryParameter("key", key)
+                    .addQueryParameter("location", lngLat.trim())
+                    .build();
+            JsonElement reGeoRoot = execute(url);
+            return AmapResponseParser.extractRegeocodeCity(
+                    reGeoRoot == null ? null : reGeoRoot.getAsJsonObject());
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+    }
+
     /** 地址文本 → 行政区划代码 adcode（实况天气按此查询）；key 空白（凭据未启用）或失败返回 empty。 */
     public Optional<String> adcode(String address, String key) {
         if (key == null || key.isBlank() || address == null || address.isBlank()) {

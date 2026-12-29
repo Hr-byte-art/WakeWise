@@ -1,8 +1,110 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.WakeWise" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.WakeWise" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
-        <item name="android:statusBarColor">@color/primary_dark</item>
+        <item name="colorOnPrimary">@color/surface_light</item>
+        <item name="colorPrimaryContainer">@color/pill_bg</item>
+        <item name="colorOnPrimaryContainer">@color/text_primary</item>
+        <item name="colorSecondary">@color/text_primary</item>
+        <item name="colorOnSecondary">@color/surface_light</item>
+        <item name="colorSecondaryContainer">@color/pill_bg</item>
+        <item name="colorOnSecondaryContainer">@color/text_primary</item>
+        <item name="colorSurface">@color/surface_light</item>
+        <item name="colorOnSurface">@color/text_primary</item>
+        <item name="colorSurfaceVariant">@color/background_light</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary</item>
+        <item name="colorOutline">@color/line_strong</item>
+        <item name="colorOutlineVariant">@color/line</item>
+        <item name="colorError">@color/warn</item>
+        <item name="android:colorBackground">@color/background_light</item>
         <item name="android:windowBackground">@color/background_light</item>
+        <item name="android:statusBarColor">@color/background_light</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <!-- 极简卡片：纯白底 + 20dp 圆角 + 1px 细线描边，无投影 -->
+    <style name="Widget.WakeWise.Card" parent="Widget.Material3.CardView.Outlined">
+        <item name="cardBackgroundColor">@color/surface_light</item>
+        <item name="cardCornerRadius">20dp</item>
+        <item name="cardElevation">0dp</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="strokeColor">@color/line</item>
+    </style>
+
+    <!-- 区块小标签：11sp 大字距浅灰 -->
+    <style name="WakeWise.SectionLabel" parent="">
+        <item name="android:textSize">11sp</item>
+        <item name="android:letterSpacing">0.12</item>
+        <item name="android:textColor">@color/text_tertiary</item>
+    </style>
+
+    <!-- 主按钮：墨黑实底白字 -->
+    <style name="WakeWise.Btn.Primary" parent="Widget.Material3.Button">
+        <item name="backgroundTint">@color/primary</item>
+        <item name="android:textColor">@color/surface_light</item>
+        <item name="cornerRadius">14dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:letterSpacing">0</item>
+                <item name="android:minHeight">46dp</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">10dp</item>
+    </style>
+
+    <!-- 次按钮：白底细描边墨字 -->
+    <style name="WakeWise.Btn.Ghost" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="backgroundTint">@color/surface_light</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="strokeColor">@color/line_strong</item>
+        <item name="cornerRadius">14dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:letterSpacing">0</item>
+                <item name="android:minHeight">46dp</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">10dp</item>
+    </style>
+
+    <!-- 页标题：28sp 中粗 -->
+    <style name="WakeWise.PageTitle" parent="">
+        <item name="android:textSize">28sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:letterSpacing">-0.02</item>
+    </style>
+
+    <!-- 圆形 FAB -->
+    <style name="WakeWise.FabShape" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
+
+    <!-- 卡片内细分隔线 -->
+    <style name="WakeWise.ListDivider" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:background">@color/line</item>
+    </style>
+
+    <!-- 底部导航：选中项浅灰胶囊底 + 墨黑图标 -->
+    <style name="WakeWise.NavIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">@color/pill_bg</item>
+    </style>
+    <style name="WakeWise.NavText" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:textSize">11sp</item>
+        <item name="android:letterSpacing">0.02</item>
+    </style>
+    <style name="WakeWise.NavText.Active" parent="WakeWise.NavText">
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <!-- 列表行：左标签右数值 -->
+    <style name="WakeWise.RowLabel" parent="">
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/text_secondary</item>
+    </style>
+    <style name="WakeWise.RowValue" parent="">
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:fontFeatureSettings">tnum</item>
     </style>
 </resources>

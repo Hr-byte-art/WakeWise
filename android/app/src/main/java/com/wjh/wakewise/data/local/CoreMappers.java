@@ -181,6 +181,8 @@ public final class CoreMappers {
         e.dayMaxApparentC = risk.dayMaxApparentC();
         e.dayMinApparentC = risk.dayMinApparentC();
         e.eveningApparentC = risk.eveningApparentC();
+        e.morningTempMinC = risk.morningTempMinC();
+        e.morningTempMaxC = risk.morningTempMaxC();
         e.alertLevel = risk.alertLevel();
         e.qualityScore = risk.qualityScore();
         e.expiresAt = nowMillis + ttlMillis;
@@ -200,7 +202,8 @@ public final class CoreMappers {
                 // 老缓存无体感字段时回落气温；风力缺省 0（不产生风力建议）
                 e.apparentTemperatureC > -100 ? e.apparentTemperatureC : e.temperatureC,
                 e.windSpeedKmh, e.windGustKmh, e.uvIndex, e.humidity,
-                e.dayMaxApparentC, e.dayMinApparentC, e.eveningApparentC);
+                e.dayMaxApparentC, e.dayMinApparentC, e.eveningApparentC,
+                e.morningTempMinC, e.morningTempMaxC);
     }
 
     // ------------------------------------------------------------------ 内部

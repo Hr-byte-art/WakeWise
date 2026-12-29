@@ -31,6 +31,8 @@ public final class MorningWeatherAggregator {
     public static Optional<Snapshot> aggregate(OpenMeteoClient.HourlyForecast hourly,
                                                java.time.LocalDate targetDate) {
         double tempSum = 0;
+        double tempMin = Double.POSITIVE_INFINITY;
+        double tempMax = Double.NEGATIVE_INFINITY;
         double apparentSum = 0;
         double windMax = 0;
         double gustMax = 0;
@@ -66,7 +68,10 @@ public final class MorningWeatherAggregator {
             if (hour.getHour() < WINDOW_START_HOUR || hour.getHour() >= WINDOW_END_HOUR) {
                 continue;
             }
-            tempSum += hourly.temperatureC().get(i);
+            double hourTemp = hourly.temperatureC().get(i);
+            tempSum += hourTemp;
+            tempMin = Math.min(tempMin, hourTemp);
+            tempMax = Math.max(tempMax, hourTemp);
             apparentSum += hourly.apparentAt(i);
             windMax = Math.max(windMax, hourly.windAt(i));
             gustMax = Math.max(gustMax, hourly.gustAt(i));
@@ -92,7 +97,9 @@ public final class MorningWeatherAggregator {
                 round(humiditySum / tempCount, 0),
                 dayCount == 0 ? WeatherRisk.DAY_MISSING : round(dayMax, 2),
                 dayCount == 0 ? WeatherRisk.DAY_MISSING : round(dayMin, 2),
-                eveningCount == 0 ? WeatherRisk.DAY_MISSING : round(eveningSum / eveningCount, 2)));
+                eveningCount == 0 ? WeatherRisk.DAY_MISSING : round(eveningSum / eveningCount, 2),
+                round(tempMin, 2),
+                round(tempMax, 2)));
     }
 
     /**
@@ -138,7 +145,8 @@ public final class MorningWeatherAggregator {
                 snapshot.temperatureC(), snapshot.weatherCode(), snapshot.alertLevel(), 0.95,
                 snapshot.apparentTemperatureC(), snapshot.windSpeedKmh(), snapshot.windGustKmh(),
                 snapshot.uvIndex(), snapshot.humidity(),
-                snapshot.dayMaxApparentC(), snapshot.dayMinApparentC(), snapshot.eveningApparentC());
+                snapshot.dayMaxApparentC(), snapshot.dayMinApparentC(), snapshot.eveningApparentC(),
+                snapshot.morningTempMinC(), snapshot.morningTempMaxC());
     }
 
     /** 晨间窗口聚合快照（Room 侧落库时补 id/city/forecastTime/observedAt/expiresAt）。 */
@@ -146,14 +154,28 @@ public final class MorningWeatherAggregator {
                            int weatherCode, String alertLevel,
                            double apparentTemperatureC, double windSpeedKmh, double windGustKmh,
                            double uvIndex, double humidity,
-                           double dayMaxApparentC, double dayMinApparentC, double eveningApparentC) {
+                           double dayMaxApparentC, double dayMinApparentC, double eveningApparentC,
+                           double morningTempMinC, double morningTempMaxC) {
 
         /** 兼容旧调用点（无体感/风力）。 */
         public Snapshot(double temperatureC, double precipProbability, double precipMm,
                         int weatherCode, String alertLevel) {
             this(temperatureC, precipProbability, precipMm, weatherCode, alertLevel,
                     temperatureC, 0, 0, 0, 0,
-                    WeatherRisk.DAY_MISSING, WeatherRisk.DAY_MISSING, WeatherRisk.DAY_MISSING);
+                    WeatherRisk.DAY_MISSING, WeatherRisk.DAY_MISSING, WeatherRisk.DAY_MISSING,
+                    WeatherRisk.TEMP_MISSING, WeatherRisk.TEMP_MISSING);
+        }
+
+        /** 兼容旧调用点（无晨间温度区间）。 */
+        public Snapshot(double temperatureC, double precipProbability, double precipMm,
+                        int weatherCode, String alertLevel,
+                        double apparentTemperatureC, double windSpeedKmh, double windGustKmh,
+                        double uvIndex, double humidity,
+                        double dayMaxApparentC, double dayMinApparentC, double eveningApparentC) {
+            this(temperatureC, precipProbability, precipMm, weatherCode, alertLevel,
+                    apparentTemperatureC, windSpeedKmh, windGustKmh, uvIndex, humidity,
+                    dayMaxApparentC, dayMinApparentC, eveningApparentC,
+                    WeatherRisk.TEMP_MISSING, WeatherRisk.TEMP_MISSING);
         }
     }
 

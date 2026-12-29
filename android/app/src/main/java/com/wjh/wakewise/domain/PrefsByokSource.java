@@ -111,6 +111,16 @@ public class PrefsByokSource implements OfflineDecisionOrchestrator.ByokSource {
         return key == null || key.isBlank() ? null : key;
     }
 
+    /** 高德 Android 地图 SDK key（选点地图用）；未配置/已禁用返回 null。 */
+    public String mapSdkKey() {
+        boolean disabled = prefs.getBoolean("map_sdk_disabled", false);
+        if (disabled) {
+            return null;
+        }
+        String key = prefs.getString("map_sdk_key", null);
+        return key == null || key.isBlank() ? null : key.trim();
+    }
+
     // ------------------------------------------------------------------ 设置页读写（供 UI 接线）
 
     public void saveLlm(String baseUrl, String apiKey, String model) {
@@ -141,5 +151,17 @@ public class PrefsByokSource implements OfflineDecisionOrchestrator.ByokSource {
 
     public void clearAmap() {
         prefs.edit().remove("amap_key").remove("amap_disabled").apply();
+    }
+
+    public void saveMapSdkKey(String key) {
+        prefs.edit().putString("map_sdk_key", key).putBoolean("map_sdk_disabled", false).apply();
+    }
+
+    public void disableMapSdk() {
+        prefs.edit().putBoolean("map_sdk_disabled", true).apply();
+    }
+
+    public void clearMapSdk() {
+        prefs.edit().remove("map_sdk_key").remove("map_sdk_disabled").apply();
     }
 }

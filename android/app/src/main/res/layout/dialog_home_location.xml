@@ -30,6 +30,14 @@
         android:text="@string/btn_search_destination" />
 
     <com.google.android.material.button.MaterialButton
+        android:id="@+id/btn_pick_home_map"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/btn_pick_on_map" />
+
+    <com.google.android.material.button.MaterialButton
         android:id="@+id/btn_locate"
         style="@style/Widget.Material3.Button.TextButton"
         android:layout_width="wrap_content"

@@ -31,6 +31,7 @@ public class WardrobeActivity extends AppCompatActivity {
 
     private LinearLayout listContainer;
     private TextView emptyHint;
+    private View listCard;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -39,6 +40,8 @@ public class WardrobeActivity extends AppCompatActivity {
         setTitle("我的衣橱");
         listContainer = findViewById(R.id.wardrobe_list);
         emptyHint = findViewById(R.id.wardrobe_empty);
+        listCard = findViewById(R.id.wardrobe_list_card);
+        findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         findViewById(R.id.btn_add_item).setOnClickListener(v -> promptCategory());
         refresh();
     }
@@ -53,8 +56,16 @@ public class WardrobeActivity extends AppCompatActivity {
                 }
                 listContainer.removeAllViews();
                 emptyHint.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
-                for (WardrobeEntities.WardrobeItemEntity item : items) {
-                    listContainer.addView(rowView(item));
+                listCard.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
+                for (int i = 0; i < items.size(); i++) {
+                    if (i > 0) {
+                        View divider = new View(WardrobeActivity.this);
+                        divider.setBackgroundColor(ContextCompat.getColor(
+                                WardrobeActivity.this, R.color.line));
+                        listContainer.addView(divider, new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, 1));
+                    }
+                    listContainer.addView(rowView(items.get(i)));
                 }
             });
         });
@@ -64,8 +75,9 @@ public class WardrobeActivity extends AppCompatActivity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        int pad = (int) (12 * getResources().getDisplayMetrics().density);
-        row.setPadding(pad, pad, pad, pad);
+        int pad = (int) (10 * getResources().getDisplayMetrics().density);
+        int padV = (int) (13 * getResources().getDisplayMetrics().density);
+        row.setPadding(0, padV, 0, padV);
 
         TextView label = new TextView(this);
         String color = item.color == null || item.color.isBlank() ? "不限色" : item.color + "色";
@@ -78,8 +90,8 @@ public class WardrobeActivity extends AppCompatActivity {
 
         TextView delete = new TextView(this);
         delete.setText("删除");
-        delete.setTextSize(14);
-        delete.setTextColor(ContextCompat.getColor(this, R.color.primary));
+        delete.setTextSize(13);
+        delete.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
         delete.setPadding(pad, pad / 2, pad, pad / 2);
         delete.setBackgroundResource(android.R.drawable.list_selector_background);
         delete.setClickable(true);

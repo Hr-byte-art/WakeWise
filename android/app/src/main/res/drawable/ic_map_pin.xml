@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 选点中心图钉：墨黑圆头 + 底部尖角，锚点在（40%, 100%）附近（视图 anchor = 0.5, 1.0） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp"
+    android:height="40dp"
+    android:viewportWidth="40"
+    android:viewportHeight="40">
+    <path
+        android:fillColor="@color/text_primary"
+        android:pathData="M20,2C12.8,2 7,7.8 7,15c0,9.4 13,23 13,23s13,-13.6 13,-23C33,7.8 27.2,2 20,2z" />
+    <path
+        android:fillColor="@color/surface_light"
+        android:pathData="M20,10a5,5 0 1,0 0,10a5,5 0 1,0 0,-10z" />
+</vector>

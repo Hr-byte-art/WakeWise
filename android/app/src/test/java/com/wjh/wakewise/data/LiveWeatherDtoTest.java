@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * 高德实况摘要组装（LiveWeatherDto.of，镜像后端 formatLive 的两个场景）：
- * 实况成功 → "现在 5°C · 小雨 · 湿度 87%"；实况不可用（null）→ null（UI 回落现状）。
+ * 实况成功 → "现在：5°C · 小雨 · 湿度 87%"；实况不可用（null）→ null（UI 回落现状）。
  * 摘要不含 reportTime（缓存命中路径该字段为 null，Task 5 契约）。
  */
 public class LiveWeatherDtoTest {
@@ -20,7 +20,7 @@ public class LiveWeatherDtoTest {
         LocalDtos.LiveWeatherDto dto = LocalDtos.LiveWeatherDto.of(live);
 
         assertThat(dto).isNotNull();
-        assertThat(dto.summary).isEqualTo("现在 5°C · 小雨 · 湿度 87%");
+        assertThat(dto.summary).isEqualTo("现在：5°C · 小雨 · 湿度 87%");
     }
 
     @Test

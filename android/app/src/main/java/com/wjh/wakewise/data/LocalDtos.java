@@ -82,7 +82,7 @@ public final class LocalDtos {
                 return null;
             }
             LiveWeatherDto dto = new LiveWeatherDto();
-            dto.summary = "现在 " + live.temperatureC + "°C · " + live.weather
+            dto.summary = "现在：" + live.temperatureC + "°C · " + live.weather
                     + " · 湿度 " + live.humidity + "%";
             return dto;
         }

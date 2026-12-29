@@ -35,6 +35,7 @@ import com.wjh.wakewise.domain.HolidayTableRefresher;
 import com.wjh.wakewise.domain.Wiring;
 import com.wjh.wakewise.sync.PlanSyncWorker;
 
+import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,6 +58,8 @@ public class AlarmEditFragment extends Fragment {
     /** 选点得到的目的地坐标（POI 搜索选中后写入，保存时落库）；null 表示未选点。 */
     private String selectedDestLng;
     private String selectedDestLat;
+    /** 目的地名称（选点/日历导入/手动输入后回显；保存时取此处）。 */
+    private String destinationLabel = "";
 
     /** 编辑已有闹钟：载入现有字段，保存时更新。 */
     public static AlarmEditFragment forEdit(String alarmId) {
@@ -76,6 +79,75 @@ public class AlarmEditFragment extends Fragment {
                     Toast.makeText(requireContext(), R.string.toast_calendar_denied, Toast.LENGTH_SHORT).show();
                 }
             });
+
+    /** 地图选点页回传（目的地）：回填名称与坐标（同 POI 选点）。 */
+    private final ActivityResultLauncher<android.content.Intent> mapPickLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() != android.app.Activity.RESULT_OK
+                        || result.getData() == null || binding == null) {
+                    return;
+                }
+                android.content.Intent data = result.getData();
+                String name = data.getStringExtra(MapPickerActivity.EXTRA_RESULT_NAME);
+                double lat = data.getDoubleExtra(MapPickerActivity.EXTRA_RESULT_LAT, Double.NaN);
+                double lng = data.getDoubleExtra(MapPickerActivity.EXTRA_RESULT_LNG, Double.NaN);
+                if (name == null || Double.isNaN(lat) || Double.isNaN(lng)) {
+                    return;
+                }
+                setDestination(name, lng, lat);
+                Toast.makeText(requireContext(),
+                        "已选：" + name + " · 坐标已锁定", Toast.LENGTH_LONG).show();
+            });
+
+    /** 目的地卡片回显（空态用占位文案）。 */
+    private void renderDestination() {
+        if (binding == null) {
+            return;
+        }
+        boolean empty = destinationLabel == null || destinationLabel.isBlank();
+        binding.txtDestination.setText(empty
+                ? getString(R.string.destination_empty) : destinationLabel);
+        binding.txtDestination.setTextColor(ContextCompat.getColor(requireContext(),
+                empty ? R.color.text_secondary : R.color.text_primary));
+    }
+
+    /** 地图选点回填后回显（选点/搜索/日历导入共用）。 */
+    private void setDestination(String label, Double lng, Double lat) {
+        destinationLabel = label == null ? "" : label;
+        renderDestination();
+        if (lng != null && lat != null) {
+            selectedDestLng = BigDecimal.valueOf(lng).toPlainString();
+            selectedDestLat = BigDecimal.valueOf(lat).toPlainString();
+        }
+    }
+
+    /**
+     * 选择地点（单一入口）：配了高德地图 SDK Key → 进地图选点页；
+     * 未配 → 用输入框关键词走 POI 文字搜索，弹候选单选（保证永远可用）。
+     */
+    private void pickDestination() {
+        Wiring wiring = Wiring.get(requireContext());
+        String sdkKey = wiring.byok.mapSdkKey();
+        if (!com.wjh.wakewise.core.travel.MapSdkKey.isUsable(sdkKey)) {
+            // 未配地图 SDK Key：用输入框关键词走 POI 搜索；没填关键词时给明确指引
+            String keyword = destinationLabel == null ? "" : destinationLabel.trim();
+            if (keyword.isEmpty()) {
+                Toast.makeText(requireContext(), R.string.poi_search_no_key_hint, Toast.LENGTH_LONG).show();
+                return;
+            }
+            searchDestination();
+            return;
+        }
+        android.content.Intent intent = new android.content.Intent(requireContext(), MapPickerActivity.class);
+        if (selectedDestLat != null && selectedDestLng != null) {
+            try {
+                intent.putExtra(MapPickerActivity.EXTRA_INITIAL_LAT, Double.parseDouble(selectedDestLat));
+                intent.putExtra(MapPickerActivity.EXTRA_INITIAL_LNG, Double.parseDouble(selectedDestLng));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        mapPickLauncher.launch(intent);
+    }
 
     /** 目的地 WiFi 扫描授权（FINE 权限按需申请，拒绝即提示手填）。 */
     private final ActivityResultLauncher<String> wifiScanPermission =
@@ -183,7 +255,8 @@ public class AlarmEditFragment extends Fragment {
         setupRepeatChips();
         binding.btnRefreshHoliday.setOnClickListener(v -> refreshHolidays());
         binding.btnPreview.setOnClickListener(v -> preview());
-        binding.btnSearchDestination.setOnClickListener(v -> searchDestination());
+        binding.btnPickDestination.setOnClickListener(v -> pickDestination());
+        renderDestination();
         binding.layoutDestWifi.setEndIconOnClickListener(v -> pickDestWifi());
         if (getArguments() != null) {
             editingAlarmId = getArguments().getString("editingAlarmId");
@@ -329,7 +402,9 @@ public class AlarmEditFragment extends Fragment {
                         binding.inputTime.setText(selectedTime);
                     }
                     if (entity.destinationLabel != null) {
-                        binding.inputDestination.setText(entity.destinationLabel);
+                        destinationLabel = entity.destinationLabel == null
+                            ? "" : entity.destinationLabel;
+                    renderDestination();
                     }
                     selectedDestLng = entity.destLng;
                     selectedDestLat = entity.destLat;
@@ -407,9 +482,9 @@ public class AlarmEditFragment extends Fragment {
                 if (binding.inputName.getText().toString().trim().isEmpty()) {
                     binding.inputName.setText(event.title());
                 }
-                if (event.location() != null
-                        && binding.inputDestination.getText().toString().trim().isEmpty()) {
-                    binding.inputDestination.setText(event.location());
+                if (event.location() != null && destinationLabel.isBlank()) {
+                    destinationLabel = event.location();
+                    renderDestination();
                 }
                 Toast.makeText(context,
                         getString(R.string.toast_event_filled, selectedTime, event.title()),
@@ -420,7 +495,7 @@ public class AlarmEditFragment extends Fragment {
 
     /** 目的地选点：高德 POI 关键字搜索（限定画像城市，压同名歧义），弹候选单选。 */
     private void searchDestination() {
-        String keyword = binding.inputDestination.getText().toString().trim();
+        String keyword = destinationLabel == null ? "" : destinationLabel.trim();
         if (keyword.isEmpty()) {
             Toast.makeText(requireContext(), R.string.error_fill_all, Toast.LENGTH_SHORT).show();
             return;
@@ -432,7 +507,7 @@ public class AlarmEditFragment extends Fragment {
         }
         String city = com.wjh.wakewise.domain.Wiring.get(requireContext())
                 .loadProfile(requireContext()).getCity();
-        binding.btnSearchDestination.setEnabled(false);
+        
         Async.run(() -> {
             // 一次全国召回，客户端内部按偏好城市排序（不做城市硬过滤，换城市自动适配）
             java.util.Optional<java.util.List<AmapPoiSearch.Poi>> result =
@@ -442,7 +517,7 @@ public class AlarmEditFragment extends Fragment {
                 if (binding == null) {
                     return;
                 }
-                binding.btnSearchDestination.setEnabled(true);
+                
                 if (resolved.isEmpty()) {
                     Toast.makeText(requireContext(), R.string.poi_search_failed, Toast.LENGTH_SHORT).show();
                     return;
@@ -480,14 +555,8 @@ public class AlarmEditFragment extends Fragment {
                         }
                         // 输入框写「名称（行政区）」：同名地点也能辨认选中了哪个；
                         // 保存时坐标已锁定，文本只作展示
-                        binding.inputDestination.setText(poi.displayText());
-                        // 光标移到末尾（长文本时用户能看到末尾的行政区）
-                        android.text.Editable text = binding.inputDestination.getText();
-                        if (text != null) {
-                            binding.inputDestination.setSelection(text.length());
-                        }
-                        selectedDestLng = poi.lng();
-                        selectedDestLat = poi.lat();
+                        setDestination(poi.displayText(),
+                                Double.parseDouble(poi.lng()), Double.parseDouble(poi.lat()));
                         Toast.makeText(requireContext(),
                                 "已选：" + poi.displayText() + " · 坐标已锁定", Toast.LENGTH_LONG).show();
                     }
@@ -620,7 +689,8 @@ public class AlarmEditFragment extends Fragment {
         form.targetLocalTime = arriveBy ? selectedTime : null;
         form.recurrence = recurrence;
         form.holidayAware = dayHolidayAware;
-        form.destinationLabel = textOrNull(binding.inputDestination);
+        form.destinationLabel = destinationLabel == null || destinationLabel.isBlank()
+                ? null : destinationLabel;
         form.destWifiSsid = textOrNull(binding.inputDestWifi);
         form.travelMode = TRAVEL_MODE_CODES[binding.spinnerMode.getSelectedItemPosition()];
         form.prep = parseInt(binding.inputPrep, 30);

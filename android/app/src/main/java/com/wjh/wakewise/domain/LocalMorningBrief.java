@@ -447,10 +447,15 @@ public final class LocalMorningBrief {
         }
     }
 
-    private static String weatherSummary(WeatherRisk risk) {
+    static String weatherSummary(WeatherRisk risk) {
         String level = risk.heavy() ? "大雨" : risk.moderate() ? "中雨" : risk.light() ? "小雨" : "无降水";
+        // 有晨间气温区间时展示区间（如 -1~4°C），比单一平均温更有参考性且不会与「现在」实况混淆
+        String temp = risk.hasMorningRange()
+                ? String.format(java.util.Locale.US, "%.0f~%.0f°C",
+                        risk.morningTempMinC(), risk.morningTempMaxC())
+                : String.format(java.util.Locale.US, "%.0f°C", risk.temperatureC());
         StringBuilder sb = new StringBuilder(String.format(java.util.Locale.US,
-                "%s，%.0f°C（体感 %.0f°C）", level, risk.temperatureC(), risk.apparentTemperatureC()));
+                "%s，%s（体感 %.0f°C）", level, temp, risk.apparentTemperatureC()));
         if (risk.windLevel() >= 2) {
             sb.append(String.format(java.util.Locale.US, " · 风力 %d 级", risk.windLevel()));
         }

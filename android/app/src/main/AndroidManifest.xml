@@ -56,6 +56,11 @@
             android:turnScreenOn="true" />
 
         <activity
+            android:name=".ui.MapPickerActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
             android:name=".ui.WardrobeActivity"
             android:exported="false"
             android:screenOrientation="portrait" />

@@ -88,7 +88,12 @@ public class CachedWeatherSource implements OfflineDecisionOrchestrator.WeatherS
             WeatherSnapshotEntity cached = db.weatherSnapshotDao()
                     .findFresh(city, windowStart.toEpochMilli(), now);
             if (cached != null) {
-                return new DayRisk(CoreMappers.toWeatherRisk(cached), null);
+                WeatherRisk cachedRisk = CoreMappers.toWeatherRisk(cached);
+                // 升级前写入的旧缓存行没有晨间气温区间（v14 迁移默认 999）：
+                // 当作未命中重拉一次，避免首页仍展示旧版单一均温文案
+                if (cachedRisk.hasMorningRange()) {
+                    return new DayRisk(cachedRisk, null);
+                }
             }
             Optional<OpenMeteoClient.GeoLocation> geo = client.geocode(city);
             if (geo.isEmpty()) {
@@ -121,6 +126,8 @@ public class CachedWeatherSource implements OfflineDecisionOrchestrator.WeatherS
             entity.dayMaxApparentC = snapshot.get().dayMaxApparentC();
             entity.dayMinApparentC = snapshot.get().dayMinApparentC();
             entity.eveningApparentC = snapshot.get().eveningApparentC();
+            entity.morningTempMinC = snapshot.get().morningTempMinC();
+            entity.morningTempMaxC = snapshot.get().morningTempMaxC();
             entity.alertLevel = snapshot.get().alertLevel();
             entity.expiresAt = now + CACHE_TTL.toMillis();
             entity.createdAt = now;

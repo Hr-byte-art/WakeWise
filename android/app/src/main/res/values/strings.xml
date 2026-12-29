@@ -32,6 +32,7 @@
     <string name="error_network">网络异常，请稍后重试</string>
 
     <!-- 首页 -->
+    <string name="home_plan_calm">按原计划起床，明早无需调整</string>
     <string name="home_no_plan">明早暂无晨间计划，去创建一个目标吧</string>
     <string name="home_wake_label_tomorrow">明早</string>
     <string name="home_wake_label_weekday">周%1$s早上</string>
@@ -39,6 +40,7 @@
     <string name="home_leave_by">建议 %1$s 出门</string>
     <string name="home_delta_early">比原计划提前 %1$d 分钟</string>
     <string name="home_delta_late">比原计划延后 %1$d 分钟</string>
+    <string name="home_weather_title">明早 %1$s</string>
     <string name="home_traffic">通勤预估 %1$d 分钟（拥堵时 %2$d 分钟）</string>
     <string name="btn_confirm">确认计划</string>
     <string name="btn_revert">恢复原计划</string>
@@ -99,7 +101,9 @@
     <string name="save">保存</string>
     <string name="label_name">名称</string>
     <string name="label_time">时间（HH:mm）</string>
-    <string name="label_destination">目的地（可选）</string>
+    <string name="label_destination">目的地</string>
+    <string name="destination_empty">未选择 · 点此选点</string>
+    <string name="destination_tap_hint">地图选点或搜索，不选则不估算通勤</string>
     <string name="label_dest_wifi">目的地 WiFi（可选，到公司自动记录到达）</string>
     <string name="label_prep">准备时长（分钟）</string>
     <string name="label_commute">通勤时长（分钟）</string>
@@ -209,6 +213,22 @@
     <string name="settings_saved">已保存，下次评估即生效</string>
     <string name="settings_cleared">已恢复默认配置</string>
     <string name="settings_llm_partial">LLM 三项（Base URL / API Key / 模型）需同时填写</string>
+    <string name="settings_map_sdk_title">高德地图 SDK · 地图选点</string>
+    <string name="settings_map_sdk_hint">高德 Android 地图 Key（绑定包名 + SHA1）</string>
+    <string name="settings_map_sdk_note">不配置则“选择位置”回落文字搜索选点</string>
+
+    <!-- 地图选点页 -->
+    <string name="map_picker_title">选择位置</string>
+    <string name="map_picker_confirm">确认选择</string>
+    <string name="map_picker_center_top">点击「确认选择」以地图中心为准</string>
+    <string name="map_picker_search_hint">搜索地点名称或地址</string>
+    <string name="map_picker_locating">正在定位到地图中心…</string>
+    <string name="map_picker_regeocode">正在解析地址…</string>
+    <string name="map_picker_unavailable">地图资源加载失败，请检查网络或 Key 配置</string>
+    <string name="map_picker_no_key">未配置地图 SDK Key，已回落文字搜索</string>
+    <string name="btn_pick_on_map">地图选点</string>
+    <string name="btn_pick_destination">选择地点</string>
+    <string name="poi_search_no_key_hint">未配置地图 SDK Key：请先填写目的地名称再点「选择地点」搜索，或到 设置 → 外部服务 配置地图 Key</string>
 
     <string-array name="alarm_types">
         <item>目标到达（几点前必须到）</item>
@@ -247,6 +267,8 @@
     <string name="me_city_dialog_hint">如：北京、上海、广州</string>
     <string name="me_city_saved">城市已保存：%1$s</string>
     <string name="me_city_empty">城市不能为空</string>
+    <string name="me_city_locating">定位中…</string>
+    <string name="me_city_auto_failed">未能自动获取城市，请手动输入</string>
     <string name="me_city_button">城市：%1$s（点击修改）</string>
     <string name="me_recompute">立即重算明早计划</string>
     <string name="me_recompute_running">正在重算…</string>

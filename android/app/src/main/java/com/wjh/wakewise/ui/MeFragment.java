@@ -60,6 +60,17 @@ public class MeFragment extends Fragment {
                 }
             });
 
+    /** 城市自动获取授权：授则自动定位 + 逆地理，拒绝回落手动输入。 */
+    private final ActivityResultLauncher<String> cityLocationPermission =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                if (granted) {
+                    autoDetectCity();
+                } else {
+                    Toast.makeText(requireContext(), R.string.me_location_denied, Toast.LENGTH_SHORT).show();
+                    promptCity();
+                }
+            });
+
     /** WiFi 扫描授权：FINE 权限（getScanResults 强制要求），granted 后继续选点。 */
     private final ActivityResultLauncher<String> wifiScanPermission =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted ->
@@ -83,6 +94,69 @@ public class MeFragment extends Fragment {
                 renderRingtoneState();
             });
 
+    /** 地图选点页回传（家地址）：落库坐标 + 名称（同 POI 选点）。 */
+    private final ActivityResultLauncher<android.content.Intent> mapPickLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() != android.app.Activity.RESULT_OK
+                        || result.getData() == null) {
+                    return;
+                }
+                android.content.Intent data = result.getData();
+                String name = data.getStringExtra(MapPickerActivity.EXTRA_RESULT_NAME);
+                double lat = data.getDoubleExtra(MapPickerActivity.EXTRA_RESULT_LAT, Double.NaN);
+                double lng = data.getDoubleExtra(MapPickerActivity.EXTRA_RESULT_LNG, Double.NaN);
+                if (name == null || Double.isNaN(lat) || Double.isNaN(lng)) {
+                    return;
+                }
+                saveHomeMapPick(name, lng, lat);
+            });
+
+    /** 地图选点确认：坐标（ETA 出发点）+ 名称（展示）落库。 */
+    private void saveHomeMapPick(String name, double lng, double lat) {
+        Async.run(() -> {
+            Wiring wiring = Wiring.get(requireContext());
+            com.wjh.wakewise.core.model.UserProfile profile = wiring.loadProfile(requireContext());
+            profile.setHomeLng(BigDecimal.valueOf(lng));
+            profile.setHomeLat(BigDecimal.valueOf(lat));
+            profile.setHomeAddress(name);
+            wiring.saveProfile(requireContext(), profile);
+            currentHomeAddress = name;
+            Async.main(() -> {
+                if (binding == null) {
+                    return;
+                }
+                renderHomeAddress();
+                Toast.makeText(requireContext(),
+                        "家已设为：" + name + " · 坐标已锁定", Toast.LENGTH_LONG).show();
+                PlanResync.request(requireContext());
+            });
+        });
+    }
+
+    /** 打开地图选点页（未配 SDK key 回落文字搜索选点并提示）。 */
+    private void openHomeMapPicker(DialogHomeLocationBinding dialog) {
+        String sdkKey = Wiring.get(requireContext()).byok.mapSdkKey();
+        if (!com.wjh.wakewise.core.travel.MapSdkKey.isUsable(sdkKey)) {
+            Toast.makeText(requireContext(), R.string.map_picker_no_key, Toast.LENGTH_LONG).show();
+            searchHomePoi(dialog);
+            return;
+        }
+        android.content.Intent intent = new android.content.Intent(requireContext(), MapPickerActivity.class);
+        Wiring wiring = Wiring.get(requireContext());
+        String address = dialog.inputAddress.getText() == null
+                ? "" : dialog.inputAddress.getText().toString().trim();
+        if (!address.isEmpty()) {
+            intent.putExtra(MapPickerActivity.EXTRA_INITIAL_NAME, address);
+        }
+        BigDecimal homeLat = wiring.loadProfile(requireContext()).getHomeLat();
+        BigDecimal homeLng = wiring.loadProfile(requireContext()).getHomeLng();
+        if (homeLat != null && homeLng != null) {
+            intent.putExtra(MapPickerActivity.EXTRA_INITIAL_LAT, homeLat.doubleValue());
+            intent.putExtra(MapPickerActivity.EXTRA_INITIAL_LNG, homeLng.doubleValue());
+        }
+        mapPickLauncher.launch(intent);
+    }
+
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
@@ -90,7 +164,7 @@ public class MeFragment extends Fragment {
         binding = FragmentMeBinding.inflate(inflater, container, false);
         binding.btnHomeAddress.setOnClickListener(v -> promptHomeAddress());
         // 画像速览 chip：城市 / 常穿主色 / 场合，点开各自的既有对话框
-        binding.chipCity.setOnClickListener(v -> promptCity());
+        binding.chipCity.setOnClickListener(v -> detectCityOrPrompt());
         binding.chipColor.setOnClickListener(v -> promptMainColor());
         binding.chipOccasion.setOnClickListener(v -> promptOccasion());
         binding.btnWardrobe.setOnClickListener(v ->
@@ -195,6 +269,9 @@ public class MeFragment extends Fragment {
                 .hasLocationPermission(requireContext());
         binding.txtWifiPermission.setText(granted
                 ? R.string.me_wifi_perm_ok : R.string.me_wifi_perm_needed);
+        // 已启用用次级灰，未授权才用警示橙
+        binding.txtWifiPermission.setTextColor(androidx.core.content.ContextCompat.getColor(
+                requireContext(), granted ? R.color.text_secondary : R.color.warn));
         binding.txtWifiPermission.setVisibility(android.view.View.VISIBLE);
     }
 
@@ -439,6 +516,116 @@ public class MeFragment extends Fragment {
         });
     }
 
+    /** 城市入口：有定位权限直接自动获取，否则申请权限（拒绝回落手动输入）。 */
+    private void detectCityOrPrompt() {
+        if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.ACCESS_COARSE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED) {
+            autoDetectCity();
+            return;
+        }
+        cityLocationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION);
+    }
+
+    /**
+     * 自动获取城市：定位 → 逆地理（高德 Web 服务，失败回落系统 Geocoder）→ 保存。
+     * 任何一步失败都回落手动输入对话框，不让城市卡在"定位中"。
+     */
+    private void autoDetectCity() {
+        LocationManager lm = (LocationManager) requireContext()
+                .getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null || !LocationManagerCompat.isLocationEnabled(lm)) {
+            Toast.makeText(requireContext(), R.string.me_city_auto_failed, Toast.LENGTH_SHORT).show();
+            promptCity();
+            return;
+        }
+        if (binding != null) {
+            binding.txtChipCity.setText(R.string.me_city_locating);
+        }
+        Async.run(() -> {
+            Location located = null;
+            try {
+                located = getCurrentLocation(lm);
+                if (located == null) {
+                    located = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+                }
+                if (located == null) {
+                    located = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+                }
+            } catch (SecurityException | IllegalArgumentException ignored) {
+            }
+            if (located == null) {
+                Async.main(this::onCityDetectFailed);
+                return;
+            }
+            double lat = located.getLatitude();
+            double lng = located.getLongitude();
+            String city = null;
+            Wiring wiring = Wiring.get(requireContext());
+            String amapKey = wiring.byok.amapKey();
+            if (amapKey != null) {
+                city = new AmapClient().reGeocodeCity(lng + "," + lat, amapKey).orElse(null);
+            }
+            if (city == null) {
+                city = cityFromSystemGeocoder(lat, lng);
+            }
+            String detected = city;
+            Async.main(() -> {
+                if (binding == null) {
+                    return;
+                }
+                if (detected == null || detected.isBlank()) {
+                    onCityDetectFailed();
+                    return;
+                }
+                saveCity(detected);
+            });
+        });
+    }
+
+    private void onCityDetectFailed() {
+        if (binding == null) {
+            return;
+        }
+        // 还原当前城市展示（定位中… 不能留在界面上）
+        renderCityChip();
+        Toast.makeText(requireContext(), R.string.me_city_auto_failed, Toast.LENGTH_SHORT).show();
+        promptCity();
+    }
+
+    /** 系统 Geocoder 兜底（部分 ROM 无服务时返回 null）。 */
+    @SuppressWarnings("deprecation")
+    private String cityFromSystemGeocoder(double lat, double lng) {
+        try {
+            android.location.Geocoder geocoder = new android.location.Geocoder(requireContext());
+            java.util.List<android.location.Address> addresses =
+                    geocoder.getFromLocation(lat, lng, 1);
+            if (addresses != null && !addresses.isEmpty()) {
+                android.location.Address a = addresses.get(0);
+                String city = a.getLocality();
+                if (city == null || city.isBlank()) {
+                    city = a.getAdminArea();
+                }
+                if (city != null && !city.isBlank()) {
+                    // 去掉"市"后缀，统一城市名（如"杭州市" → "杭州"），与天气/画像一致
+                    return city.endsWith("市") ? city.substring(0, city.length() - 1) : city;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    /** 城市 chip 展示回填（定位失败还原用）。 */
+    private void renderCityChip() {
+        if (binding == null) {
+            return;
+        }
+        com.wjh.wakewise.core.model.UserProfile profile =
+                Wiring.get(requireContext()).loadProfile(requireContext());
+        binding.txtChipCity.setText(profile.getCity() == null || profile.getCity().isBlank()
+                ? getString(R.string.me_chip_unset) : profile.getCity());
+    }
+
     /** 城市设置：天气数据的位置来源；保存后触发本地重排（刷新天气快照）。 */
     private void promptCity() {
         com.wjh.wakewise.core.model.UserProfile current =
@@ -560,6 +747,7 @@ public class MeFragment extends Fragment {
                 .setNegativeButton(R.string.cancel, null)
                 .show();
         dialog.btnSearchHome.setOnClickListener(v -> searchHomePoi(dialog));
+        dialog.btnPickHomeMap.setOnClickListener(v -> openHomeMapPicker(dialog));
         dialog.btnLocate.setOnClickListener(v -> {
             dialog.btnLocate.setText(R.string.me_home_locating);
             dialog.btnLocate.setEnabled(false);
