@@ -48,6 +48,12 @@ public class SettingsFragment extends Fragment {
         binding.btnWecomSave.setOnClickListener(v -> saveWecom());
         binding.btnWecomClear.setOnClickListener(v -> putService("WECOM", "clear"));
         binding.btnWecomDisable.setOnClickListener(v -> putService("WECOM", "disable"));
+        binding.btnDingtalkSave.setOnClickListener(v -> saveDingtalk());
+        binding.btnDingtalkClear.setOnClickListener(v -> putService("DINGTALK", "clear"));
+        binding.btnDingtalkDisable.setOnClickListener(v -> putService("DINGTALK", "disable"));
+        binding.btnFeishuSave.setOnClickListener(v -> saveFeishu());
+        binding.btnFeishuClear.setOnClickListener(v -> putService("FEISHU", "clear"));
+        binding.btnFeishuDisable.setOnClickListener(v -> putService("FEISHU", "disable"));
         // 本页经 replace() 进入无 backstack，系统返回键默认会直接退出 App——拦截回主界面
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(),
                 new OnBackPressedCallback(true) {
@@ -105,6 +111,27 @@ public class SettingsFragment extends Fragment {
             binding.btnWecomDisable.setText(R.string.settings_disabled_now);
             binding.btnWecomDisable.setEnabled(false);
         }
+        // 钉钉/飞书打卡：三元组完整 → 生效中；否则未启用或已禁用
+        boolean dingtalkActive = byok.dingtalkCredential().complete();
+        if (dingtalkActive) {
+            binding.txtDingtalkStatus.setText(getString(R.string.settings_source_label, "你的配置生效中"));
+            binding.btnDingtalkDisable.setText(R.string.settings_disable);
+            binding.btnDingtalkDisable.setEnabled(true);
+        } else {
+            binding.txtDingtalkStatus.setText(getString(R.string.settings_source_label, "未启用或已禁用"));
+            binding.btnDingtalkDisable.setText(R.string.settings_disabled_now);
+            binding.btnDingtalkDisable.setEnabled(false);
+        }
+        boolean feishuActive = byok.feishuCredential().complete();
+        if (feishuActive) {
+            binding.txtFeishuStatus.setText(getString(R.string.settings_source_label, "你的配置生效中"));
+            binding.btnFeishuDisable.setText(R.string.settings_disable);
+            binding.btnFeishuDisable.setEnabled(true);
+        } else {
+            binding.txtFeishuStatus.setText(getString(R.string.settings_source_label, "未启用或已禁用"));
+            binding.btnFeishuDisable.setText(R.string.settings_disabled_now);
+            binding.btnFeishuDisable.setEnabled(false);
+        }
         // LLM：端点完整 → 你的配置生效中；否则未启用或已禁用
         LlmEndpoint llm = byok.llmEndpoint();
         if (llm.complete()) {
@@ -128,6 +155,28 @@ public class SettingsFragment extends Fragment {
             return;
         }
         putService("AMAP", "key:" + key);
+    }
+
+    private void saveDingtalk() {
+        String appKey = text(binding.inputDingtalkAppkey);
+        String appSecret = text(binding.inputDingtalkSecret);
+        String userid = text(binding.inputDingtalkUserid);
+        if (appKey.isEmpty() || appSecret.isEmpty() || userid.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.settings_dingtalk_partial, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        putService("DINGTALK", "ding:" + appKey + "\u0000" + appSecret + "\u0000" + userid);
+    }
+
+    private void saveFeishu() {
+        String appId = text(binding.inputFeishuAppid);
+        String appSecret = text(binding.inputFeishuSecret);
+        String userId = text(binding.inputFeishuUserid);
+        if (appId.isEmpty() || appSecret.isEmpty() || userId.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.settings_feishu_partial, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        putService("FEISHU", "fei:" + appId + "\u0000" + appSecret + "\u0000" + userId);
     }
 
     private void saveWecom() {
@@ -173,6 +222,10 @@ public class SettingsFragment extends Fragment {
                     byok.clearMapSdk();
                 } else if ("WECOM".equals(service)) {
                     byok.clearWecom();
+                } else if ("DINGTALK".equals(service)) {
+                    byok.clearDingtalk();
+                } else if ("FEISHU".equals(service)) {
+                    byok.clearFeishu();
                 } else {
                     byok.clearLlm();
                 }
@@ -184,6 +237,10 @@ public class SettingsFragment extends Fragment {
                     byok.disableMapSdk();
                 } else if ("WECOM".equals(service)) {
                     byok.disableWecom();
+                } else if ("DINGTALK".equals(service)) {
+                    byok.disableDingtalk();
+                } else if ("FEISHU".equals(service)) {
+                    byok.disableFeishu();
                 } else {
                     byok.disableLlm();
                 }
@@ -194,6 +251,14 @@ public class SettingsFragment extends Fragment {
             } else if ("WECOM".equals(service)) {
                 String[] parts = action.substring("wecom:".length()).split("\u0000", -1);
                 byok.saveWecom(parts[0], parts.length > 1 ? parts[1] : "",
+                        parts.length > 2 ? parts[2] : "");
+            } else if ("DINGTALK".equals(service)) {
+                String[] parts = action.substring("ding:".length()).split("\u0000", -1);
+                byok.saveDingtalk(parts[0], parts.length > 1 ? parts[1] : "",
+                        parts.length > 2 ? parts[2] : "");
+            } else if ("FEISHU".equals(service)) {
+                String[] parts = action.substring("fei:".length()).split("\u0000", -1);
+                byok.saveFeishu(parts[0], parts.length > 1 ? parts[1] : "",
                         parts.length > 2 ? parts[2] : "");
             } else {
                 String[] parts = action.substring("llm:".length()).split("\u0000", -1);
@@ -215,6 +280,14 @@ public class SettingsFragment extends Fragment {
                     binding.inputWecomCorpid.setText("");
                     binding.inputWecomSecret.setText("");
                     binding.inputWecomUserid.setText("");
+                } else if ("DINGTALK".equals(service)) {
+                    binding.inputDingtalkAppkey.setText("");
+                    binding.inputDingtalkSecret.setText("");
+                    binding.inputDingtalkUserid.setText("");
+                } else if ("FEISHU".equals(service)) {
+                    binding.inputFeishuAppid.setText("");
+                    binding.inputFeishuSecret.setText("");
+                    binding.inputFeishuUserid.setText("");
                 } else {
                     binding.inputLlmBaseUrl.setText("");
                     binding.inputLlmApiKey.setText("");

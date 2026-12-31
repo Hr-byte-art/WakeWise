@@ -7,6 +7,8 @@ import androidx.security.crypto.EncryptedSharedPreferences;
 import androidx.security.crypto.MasterKey;
 
 import com.wjh.wakewise.core.ai.LlmEndpoint;
+import com.wjh.wakewise.core.attendance.DingtalkCredential;
+import com.wjh.wakewise.core.attendance.FeishuCredential;
 import com.wjh.wakewise.core.attendance.WecomCredential;
 
 /**
@@ -134,6 +136,30 @@ public class PrefsByokSource implements OfflineDecisionOrchestrator.ByokSource {
                 prefs.getString("wecom_userid", null));
     }
 
+    /** 钉钉打卡三元组（BYOK）：appKey + appSecret + userid；任一缺失视为未配置。 */
+    public DingtalkCredential dingtalkCredential() {
+        boolean disabled = prefs.getBoolean("dingtalk_disabled", false);
+        if (disabled) {
+            return DingtalkCredential.off();
+        }
+        return DingtalkCredential.of(
+                prefs.getString("dingtalk_app_key", null),
+                prefs.getString("dingtalk_app_secret", null),
+                prefs.getString("dingtalk_userid", null));
+    }
+
+    /** 飞书打卡三元组（BYOK）：appId + appSecret + userId；任一缺失视为未配置。 */
+    public FeishuCredential feishuCredential() {
+        boolean disabled = prefs.getBoolean("feishu_disabled", false);
+        if (disabled) {
+            return FeishuCredential.off();
+        }
+        return FeishuCredential.of(
+                prefs.getString("feishu_app_id", null),
+                prefs.getString("feishu_app_secret", null),
+                prefs.getString("feishu_user_id", null));
+    }
+
     // ------------------------------------------------------------------ 设置页读写（供 UI 接线）
 
     public void saveLlm(String baseUrl, String apiKey, String model) {
@@ -176,6 +202,42 @@ public class PrefsByokSource implements OfflineDecisionOrchestrator.ByokSource {
 
     public void clearMapSdk() {
         prefs.edit().remove("map_sdk_key").remove("map_sdk_disabled").apply();
+    }
+
+    public void saveDingtalk(String appKey, String appSecret, String userid) {
+        prefs.edit()
+                .putString("dingtalk_app_key", appKey)
+                .putString("dingtalk_app_secret", appSecret)
+                .putString("dingtalk_userid", userid)
+                .putBoolean("dingtalk_disabled", false)
+                .apply();
+    }
+
+    public void disableDingtalk() {
+        prefs.edit().putBoolean("dingtalk_disabled", true).apply();
+    }
+
+    public void clearDingtalk() {
+        prefs.edit().remove("dingtalk_app_key").remove("dingtalk_app_secret")
+                .remove("dingtalk_userid").remove("dingtalk_disabled").apply();
+    }
+
+    public void saveFeishu(String appId, String appSecret, String userId) {
+        prefs.edit()
+                .putString("feishu_app_id", appId)
+                .putString("feishu_app_secret", appSecret)
+                .putString("feishu_user_id", userId)
+                .putBoolean("feishu_disabled", false)
+                .apply();
+    }
+
+    public void disableFeishu() {
+        prefs.edit().putBoolean("feishu_disabled", true).apply();
+    }
+
+    public void clearFeishu() {
+        prefs.edit().remove("feishu_app_id").remove("feishu_app_secret")
+                .remove("feishu_user_id").remove("feishu_disabled").apply();
     }
 
     public void saveWecom(String corpid, String secret, String userid) {

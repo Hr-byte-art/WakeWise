@@ -148,6 +148,7 @@
 
 ## 三、已完成
 
+- [x] **钉钉 / 飞书打卡到达校准 + 考勤打卡手动导入（2026-12-31）**：设置页新增钉钉/飞书两张 BYOK 卡片（Dingtalk/FeishuAttendanceClient + Credential，Keystore 加密），`AttendanceSyncWorker` 改为企微→钉钉→飞书按配置依次尝试；「我的」服务与维护新增「导入打卡时间（考勤导出）」——系统文件选择器选 CSV/文本，`AttendanceImportParser` 容错解析（表头/多列/多种日期格式/UTF-8+GBK 自动/同日取最早），按日补录 USER_ARRIVED → 通勤校准，走 `applyArrivalForDate`（与自动同步同一套：同日 EXECUTED 计划 + 未记到达 + 打卡不早于唤醒）。真机验证：推入本周一~四（09:27~09:29）测试 CSV 导入 → 弹「已导入 4 天打卡，补录 4 条到达记录」，`wake_history.arrivedAt` 四天写入、`device_events` 4 条 USER_ARRIVED、`COMMUTE_DURATION` 样本 0→4（差 1 生效），统计页平均通勤 0→22 分钟、晨间记录出现「通勤：24 分钟」。418 项单测绿。
 - [x] **极简风 UI 改版 + 客户端交互升级（2026-12-28~31，含 `f3a9cae` 与本提交）**：全站极简视觉（暖白画布/墨黑强调/1px 细线卡片/统一字体阶梯，DayNight→固定 Light）；首页英雄区 + 天气卡时间标注与晨间气温区间（v14 迁移）；地图选点页（高德 3D SDK，SDK Key BYOK，未配回落文字搜索）；闹钟编辑页目的地/目的地 WiFi 两卡片化；「我的」页城市 chip 改自动定位+逆地理（失败回落手输）；设置/记录/地图/衣橱统一圆形细线返回按钮；统计页数字列居中。真机各页截图归档 `docs/superpowers/mockups/device/`。
 - [x] **起调门槛（minAdjustMin）用户可调（2026-12-31）**：原写死的"无雨且提前 <10 分钟不折腾"防抖阈值改为闹钟规则字段（编辑页与「最大提前」并排输入 + 全宽说明行；v15 非破坏迁移，默认 10、0 = 有调整就执行），`DecisionEngine` 改读规则值；新增阈值单调性单测，401 项全绿。
 - [x] **晨间记录删除（清理脏样本并重算校准）**（2026-12-28，待提交/待装机）：属性"统计→晨间记录"卡片底部新增「删除」按钮（确认弹窗），删除后同步 `wake_history` 行 + 该 planId 的 `device_events` 流水，并立即重算 `WAKE_LATENCY` / `PREP_DURATION` / `COMMUTE_DURATION` 校准（含该闹钟分段；样本删光回退未校准/旧行清理）——用户此前反馈旧有问题数据无法删除、只能眼看它影响学习效果。TDD：OfflineDecisionOrchestratorTest 新增 4 例（延迟/准备/通勤分段重算与未知 plan 不改数据）；全量 385 测试 0 失败 + `assembleDebug` 通过。**待装机验证**：UI 删除按钮与删后列表/统计刷新。

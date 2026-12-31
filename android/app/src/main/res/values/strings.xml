@@ -227,6 +227,18 @@
     <string name="settings_wecom_secret_hint">应用 Secret</string>
     <string name="settings_wecom_userid_hint">你的 userid（通讯录账号）</string>
     <string name="settings_wecom_partial">三项（企业ID / Secret / userid）需同时填写</string>
+    <string name="settings_dingtalk_title">钉钉打卡 · 到达校准</string>
+    <string name="settings_dingtalk_note">用上班打卡时间作到达时间（通勤校准）；需企业内部应用开通考勤权限</string>
+    <string name="settings_dingtalk_appkey_hint">AppKey</string>
+    <string name="settings_dingtalk_secret_hint">AppSecret</string>
+    <string name="settings_dingtalk_userid_hint">你的 userid</string>
+    <string name="settings_dingtalk_partial">三项（AppKey / AppSecret / userid）需同时填写</string>
+    <string name="settings_feishu_title">飞书打卡 · 到达校准</string>
+    <string name="settings_feishu_note">用上班打卡时间作到达时间（通勤校准）；需自建应用开 attendance:task:readonly 权限</string>
+    <string name="settings_feishu_appid_hint">App ID（cli_ 开头）</string>
+    <string name="settings_feishu_secret_hint">App Secret</string>
+    <string name="settings_feishu_userid_hint">你的 user_id（employee_id）</string>
+    <string name="settings_feishu_partial">三项（App ID / App Secret / user_id）需同时填写</string>
 
     <!-- 地图选点页 -->
     <string name="map_picker_title">选择位置</string>
@@ -326,6 +338,12 @@
     <string name="me_occasion_casual">日常</string>
     <string name="me_occasion_sport">运动</string>
     <string name="me_occasion_saved">已设为%s</string>
+    <string name="me_row_import_attendance_title">导入打卡时间（考勤导出）</string>
+    <string name="me_row_import_attendance_sub">CSV / 文本，一列「打卡时间」（如 2026-12-31 08:41），补录为到达时间</string>
+    <string name="attendance_import_done">已导入 %1$d 天打卡，补录 %2$d 条到达记录</string>
+    <string name="attendance_import_done_none">识别到 %1$d 天打卡，但未匹配到可补录的晨间记录（只补当天已执行且未记录到达的计划）</string>
+    <string name="attendance_import_empty">未识别到打卡时间，请确认表格含「打卡时间」列（如 2026-12-31 08:41）</string>
+    <string name="attendance_import_failed">读取文件失败，请重试</string>
     <string name="me_row_wardrobe_title">我的衣橱</string>
     <string name="me_row_wardrobe_sub">手动录入单品，推荐优先从已有中挑</string>
     <string name="outfit_worn_today">今天穿这套</string>

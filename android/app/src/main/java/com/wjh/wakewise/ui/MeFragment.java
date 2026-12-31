@@ -157,12 +157,77 @@ public class MeFragment extends Fragment {
         mapPickLauncher.launch(intent);
     }
 
+    /** 考勤打卡导入文件选择（SAF）：选 CSV/文本 → 解析 → 按日补录 USER_ARRIVED。 */
+    private final ActivityResultLauncher<String[]> attendanceFilePicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri != null) {
+                    importAttendanceFile(uri);
+                }
+            });
+
+    /** 导入考勤打卡文件：一列「打卡时间」（如 2026-12-31 08:41），同一天取最早一条作到达时间。 */
+    private void importAttendanceFile(android.net.Uri uri) {
+        final Context appContext = requireContext().getApplicationContext();
+        Async.run(() -> {
+            try (java.io.InputStream in = appContext.getContentResolver().openInputStream(uri)) {
+                if (in == null) {
+                    Async.main(() -> toastIfAlive(R.string.attendance_import_failed));
+                    return;
+                }
+                java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+                byte[] chunk = new byte[8192];
+                int n;
+                while ((n = in.read(chunk)) > 0) {
+                    buf.write(chunk, 0, n);
+                }
+                String text = com.wjh.wakewise.core.attendance.AttendanceImportParser.decode(buf.toByteArray());
+                java.util.List<com.wjh.wakewise.core.attendance.AttendanceImportParser.DayCheckin> days =
+                        com.wjh.wakewise.core.attendance.AttendanceImportParser.parse(text);
+                if (days.isEmpty()) {
+                    Async.main(() -> toastIfAlive(R.string.attendance_import_empty));
+                    return;
+                }
+                Wiring wiring = Wiring.get(appContext);
+                int applied = 0;
+                for (com.wjh.wakewise.core.attendance.AttendanceImportParser.DayCheckin day : days) {
+                    applied += com.wjh.wakewise.sync.AttendanceSyncWorker.applyArrivalForDate(
+                            appContext, wiring, day.date(), day.earliestTime());
+                }
+                final int dayCount = days.size();
+                final int appliedCount = applied;
+                Async.main(() -> {
+                    if (binding == null) {
+                        return;
+                    }
+                    int msg = appliedCount > 0 ? R.string.attendance_import_done
+                            : R.string.attendance_import_done_none;
+                    Toast.makeText(requireContext(),
+                            appliedCount > 0 ? getString(msg, dayCount, appliedCount)
+                                    : getString(msg, dayCount),
+                            Toast.LENGTH_LONG).show();
+                    // 补录到达后重算通勤校准（事件落库异步，稍后再触发一次重排）
+                    com.wjh.wakewise.sync.PlanSyncWorker.enqueue(requireContext());
+                });
+            } catch (Exception e) {
+                Async.main(() -> toastIfAlive(R.string.attendance_import_failed));
+            }
+        });
+    }
+
+    private void toastIfAlive(int resId) {
+        if (getContext() != null) {
+            Toast.makeText(requireContext(), resId, Toast.LENGTH_LONG).show();
+        }
+    }
+
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
                              @Nullable Bundle savedInstanceState) {
         binding = FragmentMeBinding.inflate(inflater, container, false);
         binding.btnHomeAddress.setOnClickListener(v -> promptHomeAddress());
+        binding.btnImportAttendance.setOnClickListener(v ->
+                attendanceFilePicker.launch(new String[]{"*/*"}));
         // 画像速览 chip：城市 / 常穿主色 / 场合，点开各自的既有对话框
         binding.chipCity.setOnClickListener(v -> detectCityOrPrompt());
         binding.chipColor.setOnClickListener(v -> promptMainColor());
