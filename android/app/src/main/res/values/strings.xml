@@ -40,7 +40,7 @@
     <string name="home_leave_by">建议 %1$s 出门</string>
     <string name="home_delta_early">比原计划提前 %1$d 分钟</string>
     <string name="home_delta_late">比原计划延后 %1$d 分钟</string>
-    <string name="home_weather_title">明早 %1$s</string>
+    <string name="home_weather_title">%1$s %2$s</string>
     <string name="home_traffic">通勤预估 %1$d 分钟（拥堵时 %2$d 分钟）</string>
     <string name="btn_confirm">确认计划</string>
     <string name="btn_revert">恢复原计划</string>
@@ -172,6 +172,8 @@
     <string name="records_triggered">实际响铃：%1$s</string>
     <string name="records_dismissed">关闭闹钟：%1$s</string>
     <string name="records_snoozes">贪睡：%1$d 次</string>
+    <string name="records_left_home">出门：%1$s</string>
+    <string name="records_arrived">到达：%1$s</string>
     <string name="records_prep">准备：%1$d 分钟</string>
     <string name="records_commute">通勤：%1$d 分钟</string>
     <string name="records_delete">删除</string>

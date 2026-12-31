@@ -12,6 +12,7 @@ import com.wjh.wakewise.core.weather.WeatherRisk;
 import com.wjh.wakewise.data.LocalAlarmStore;
 import com.wjh.wakewise.data.local.WeatherSnapshotEntity;
 import com.wjh.wakewise.domain.CachedWeatherSource;
+import com.wjh.wakewise.domain.LocalMorningBrief;
 import com.wjh.wakewise.domain.Wiring;
 
 import java.time.Instant;
@@ -46,10 +47,11 @@ public class WidgetRefreshWorker extends Worker {
             Wiring wiring = Wiring.get(context);
             UserProfile user = wiring.loadProfile(context);
             ZoneId zone = ZoneId.of(user.getTimezone());
-            LocalDate tomorrow = LocalDate.now(zone).plusDays(1);
-            WeatherRisk risk = loadRisk(context, user, zone, tomorrow,
+            // 目标日跟下一个计划走（跨假期/周末是下个工作日），与首页同口径
+            LocalDate targetDate = LocalMorningBrief.weatherTargetDate(wiring, zone);
+            WeatherRisk risk = loadRisk(context, user, zone, targetDate,
                     getInputData().getBoolean(KEY_PULL_NETWORK, false));
-            OutfitWidgetProvider.render(context, buildContent(risk, tomorrow, zone));
+            OutfitWidgetProvider.render(context, buildContent(risk, targetDate, zone));
             return Result.success();
         } catch (Exception e) {
             return Result.success(); // 组件刷新失败不重试，保持旧内容
@@ -79,6 +81,19 @@ public class WidgetRefreshWorker extends Worker {
         }
     }
 
+    /** 目标日短前缀：明天（含今天）"明早"，一周内"周X"，更远"M月d日"（与首页同口径）。 */
+    static String dayLabel(LocalDate date, ZoneId zone) {
+        long days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(zone), date);
+        if (days <= 1) {
+            return "明早";
+        }
+        if (days <= 7) {
+            String[] week = {"一", "二", "三", "四", "五", "六", "日"};
+            return "周" + week[date.getDayOfWeek().getValue() - 1];
+        }
+        return date.getMonthValue() + "月" + date.getDayOfMonth() + "日";
+    }
+
     static OutfitWidgetProvider.WidgetContent buildContent(WeatherRisk risk, LocalDate date, ZoneId zone) {
         if (risk == null || !risk.available()) {
             return new OutfitWidgetProvider.WidgetContent(
@@ -97,8 +112,8 @@ public class WidgetRefreshWorker extends Worker {
                 break;
             }
         }
-        String footer = String.format(Locale.US, "明早 %.0f°C（体感 %.0f°C）",
-                risk.temperatureC(), risk.apparentTemperatureC());
+        String footer = String.format(Locale.US, "%s %.0f°C（体感 %.0f°C）",
+                dayLabel(date, zone), risk.temperatureC(), risk.apparentTemperatureC());
         if (risk.windLevel() >= 2) {
             footer += " · 风力 " + risk.windLevel() + " 级";
         }

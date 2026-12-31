@@ -299,9 +299,11 @@ public class HomeFragment extends Fragment {
 
         if (context.weather != null || context.traffic != null) {
             binding.cardWeather.setVisibility(View.VISIBLE);
-            // 标题是「明早（05-10 点）平均」，与下方「现在」实况区分开，避免把两个时刻混着读
+            // 标题是目标日（下一个计划的唤醒日，可能是跨假期的下个工作日）05-10 点平均，
+            // 与下方「现在」实况区分开，避免把两个时刻/两个日期混着读
             binding.txtWeather.setText(context.weather == null ? ""
-                    : getString(R.string.home_weather_title, context.weather.summary));
+                    : getString(R.string.home_weather_title,
+                            weatherDayLabel(context.weatherDate), context.weather.summary));
             String suggestion = context.weather == null
                     || context.weather.suggestions == null
                     || context.weather.suggestions.isEmpty()
@@ -322,9 +324,10 @@ public class HomeFragment extends Fragment {
                 if (detail.length() > 0) {
                     detail.append('\n');
                 }
-                // 预报明细（明早 05-10 点）：平均气温 · 体感 · 风力 · 紫外线 · 湿度
-                detail.append(String.format(java.util.Locale.US, "明早 05-10 点：平均 %.0f°C · 体感 %.0f°C",
-                        risk.temperatureC(), risk.apparentTemperatureC()));
+                // 预报明细（目标日 05-10 点）：平均气温 · 体感 · 风力 · 紫外线 · 湿度
+                detail.append(String.format(java.util.Locale.US, "%s 05-10 点：平均 %s · 体感 %.0f°C",
+                        weatherDayLabel(context.weatherDate), fmtTemp(risk.temperatureC()),
+                        risk.apparentTemperatureC()));
                 if (risk.windLevel() >= 2) {
                     detail.append(String.format(java.util.Locale.US, " · 风力 %d 级", risk.windLevel()));
                 }
@@ -444,6 +447,40 @@ public class HomeFragment extends Fragment {
             return HHMM.format(Instant.parse(iso));
         } catch (Exception e) {
             return iso;
+        }
+    }
+
+    /** 零下零点几度格式化成 "-0.3°C" 而不是 "-0°C"（%.0f 会把 -0.3 显示成 -0）。 */
+    private static String fmtTemp(double c) {
+        if (c < 0 && c > -0.5) {
+            return String.format(java.util.Locale.US, "%.1f°C", c);
+        }
+        return String.format(java.util.Locale.US, "%.0f°C", c);
+    }
+
+    /**
+     * 天气/穿搭目标日的短前缀：明天（含今天）"明早"，一周内"周X"，更远"M月d日"。
+     * 跨假期/周末时目标日是下个工作日（如 1月4日周一），不能一律写"明早"。
+     */
+    private String weatherDayLabel(String isoDate) {
+        String tomorrow = getString(R.string.home_wake_label_tomorrow);
+        if (isoDate == null || isoDate.isEmpty()) {
+            return tomorrow;
+        }
+        try {
+            java.time.LocalDate date = java.time.LocalDate.parse(isoDate);
+            long days = java.time.temporal.ChronoUnit.DAYS.between(
+                    java.time.LocalDate.now(), date);
+            if (days <= 1) {
+                return tomorrow;
+            }
+            if (days <= 7) {
+                String[] week = getResources().getStringArray(R.array.week_days);
+                return "周" + week[date.getDayOfWeek().getValue() - 1];
+            }
+            return date.getMonthValue() + "月" + date.getDayOfMonth() + "日";
+        } catch (Exception e) {
+            return tomorrow;
         }
     }
 

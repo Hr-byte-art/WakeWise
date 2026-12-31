@@ -17,6 +17,8 @@ public final class LocalDtos {
         public String date;
         public WakePlanDto wakePlan;
         public WeatherDto weather;
+        /** 天气/穿搭针对的目标日（ISO 日期，yyyy-MM-dd）：下一个计划的唤醒日；旧缓存可空 → UI 回落明早。 */
+        public String weatherDate;
         /** 高德实况天气（纯展示增强）：null 表示不可用，UI 回落预报摘要。 */
         public LiveWeatherDto liveWeather;
         public TrafficDto traffic;

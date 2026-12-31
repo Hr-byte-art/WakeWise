@@ -60,11 +60,15 @@ public final class LocalMorningBrief {
         dto.date = LocalDate.now(zone).toString();
         dto.updatedAt = Instant.now().toString();
 
+        // 0. 天气目标日 = 下一个要响的计划的日期（跨假期/周末时是下个工作日，不一定是明天）；
+        //    没有活跃计划才回落明天（"明早"）
+        LocalDate targetDate = weatherTargetDate(wiring, zone);
+        dto.weatherDate = targetDate.toString();
         // 1. 天气先于计划：fillReasons 需要 weatherRisk 才能把"下雨"翻译成
         //    用户第一眼看到的原因（原先顺序导致降水原因丢在因子类原因之后）
         CachedWeatherSource.DayRisk day = pullWeather
-                ? pullWeather(wiring, user, zone, context, dto)
-                : fillWeather(wiring, user, zone, context, dto);
+                ? pullWeather(wiring, user, zone, context, dto, targetDate)
+                : fillWeather(wiring, user, zone, context, dto, targetDate);
         WeatherRisk risk = day.risk();
         dto.weatherRisk = risk;
         // 昨日均值：本次拉到就用本次的；缓存重建时复用上一份简报（天气未变时），避免对比提示闪烁
@@ -246,25 +250,26 @@ public final class LocalMorningBrief {
 
     /** 强制网络拉取（CachedWeatherSource 内部写快照缓存）；失败回落只读缓存。 */
     private static CachedWeatherSource.DayRisk pullWeather(Wiring wiring, UserProfile user, ZoneId zone,
-                                                           Context context, MorningContextDto dto) {
+                                                           Context context, MorningContextDto dto,
+                                                           LocalDate targetDate) {
         try {
             // 城市为空时无从拉取，直接走缓存读
             if (user.getCity() == null || user.getCity().isBlank()) {
-                return fillWeather(wiring, user, zone, context, dto);
+                return fillWeather(wiring, user, zone, context, dto, targetDate);
             }
             // 先清掉本窗口的旧快照，让 CachedWeatherSource 走下网络分支
             // （快照 TTL 2h 内可能仍是旧值；用户主动刷新应看到最新预报）
-            purgeFreshWeather(context, user, zone);
-            return fillWeather(wiring, user, zone, context, dto);
+            purgeFreshWeather(context, user, zone, targetDate);
+            return fillWeather(wiring, user, zone, context, dto, targetDate);
         } catch (Exception ignored) {
-            return fillWeather(wiring, user, zone, context, dto);
+            return fillWeather(wiring, user, zone, context, dto, targetDate);
         }
     }
 
-    private static void purgeFreshWeather(Context context, UserProfile user, ZoneId zone) {
+    private static void purgeFreshWeather(Context context, UserProfile user, ZoneId zone,
+                                          LocalDate targetDate) {
         try {
-            LocalDate tomorrow = LocalDate.now(zone).plusDays(1);
-            long windowStart = tomorrow.atTime(5, 0).atZone(zone).toInstant().toEpochMilli();
+            long windowStart = targetDate.atTime(5, 0).atZone(zone).toInstant().toEpochMilli();
             LocalAlarmStore.get(context).weatherSnapshotDao()
                     .deleteFor(user.getCity(), windowStart);
         } catch (Exception ignored) {
@@ -334,11 +339,11 @@ public final class LocalMorningBrief {
     }
 
     private static CachedWeatherSource.DayRisk fillWeather(Wiring wiring, UserProfile user, ZoneId zone,
-                                                           android.content.Context context, MorningContextDto dto) {
+                                                           android.content.Context context,
+                                                           MorningContextDto dto, LocalDate targetDate) {
         try {
-            LocalDate tomorrow = LocalDate.now(zone).plusDays(1);
             CachedWeatherSource.DayRisk day = new CachedWeatherSource(LocalAlarmStore.get(context))
-                    .morningRiskWithHistory(user, tomorrow, zone);
+                    .morningRiskWithHistory(user, targetDate, zone);
             WeatherRisk risk = day.risk();
             if (risk == null || !risk.available()) {
                 return new CachedWeatherSource.DayRisk(null, null);
@@ -354,6 +359,29 @@ public final class LocalMorningBrief {
             // 天气是增强链路
             return new CachedWeatherSource.DayRisk(null, null);
         }
+    }
+
+    /**
+     * 天气与穿搭针对的日期：下一个活跃计划（PROPOSED/DISPATCHING/ARMED）的唤醒日；
+     * 没有活跃计划回落明天。与 fillPlan 取计划的排序口径一致（createdAt 降序取首条）。
+     */
+    public static LocalDate weatherTargetDate(Wiring wiring, ZoneId zone) {
+        try {
+            List<OfflineDecisionOrchestrator.PlanRow> candidates = new ArrayList<>(wiring.pending());
+            candidates.addAll(wiring.store.findPlansByStatus("PROPOSED"));
+            candidates.addAll(wiring.store.findPlansByStatus("ARMED"));
+            candidates.sort(java.util.Comparator.comparing(
+                    OfflineDecisionOrchestrator.PlanRow::createdAt).reversed());
+            for (OfflineDecisionOrchestrator.PlanRow row : candidates) {
+                if (("PROPOSED".equals(row.status()) || "DISPATCHING".equals(row.status())
+                        || "ARMED".equals(row.status())) && row.recommendedAt() != null) {
+                    return LocalDate.ofInstant(row.recommendedAt(), zone);
+                }
+            }
+        } catch (Exception ignored) {
+            // 查询失败回落明天
+        }
+        return LocalDate.now(zone).plusDays(1);
     }
 
     /** 衣橱单品加载（异常降级空列表）。 */

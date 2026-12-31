@@ -391,6 +391,20 @@ public class MorningRecordsFragment extends Fragment {
                     DATE_TIME_FORMAT.format(Instant.ofEpochMilli(record.dismissedAt).atZone(zone))));
             item.txtDismissed.setVisibility(View.VISIBLE);
         }
+        if (record.leftHomeAt == null) {
+            item.txtLeftHome.setVisibility(View.GONE);
+        } else {
+            item.txtLeftHome.setText(getString(R.string.records_left_home,
+                    DATE_TIME_FORMAT.format(Instant.ofEpochMilli(record.leftHomeAt).atZone(zone))));
+            item.txtLeftHome.setVisibility(View.VISIBLE);
+        }
+        if (record.arrivedAt == null) {
+            item.txtArrived.setVisibility(View.GONE);
+        } else {
+            item.txtArrived.setText(getString(R.string.records_arrived,
+                    DATE_TIME_FORMAT.format(Instant.ofEpochMilli(record.arrivedAt).atZone(zone))));
+            item.txtArrived.setVisibility(View.VISIBLE);
+        }
         item.txtSnoozes.setText(getString(R.string.records_snoozes, Math.max(0, record.snoozeCount)));
         bindDuration(item.txtPrep, R.string.records_prep, record.dismissedAt, record.leftHomeAt);
         bindDuration(item.txtCommute, R.string.records_commute, record.leftHomeAt, record.arrivedAt);
