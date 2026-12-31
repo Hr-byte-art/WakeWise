@@ -51,8 +51,9 @@ import com.wjh.wakewise.domain.WifiPrefs;
  *
  * <p>45 秒宽限由 {@link Handler#postDelayed} 延时重评，并用 {@link SystemClock#elapsedRealtime()}
  * 判断真实经过时长。延时任务不会唤醒深睡设备，因此网络回调也会在结束服务前重评宽限期；
- * 离家事件时间记为断连锚点 + 45 秒，而不是回调迟到时刻。网络回调投递到主线程，与计时任务
- * 串行处理，避免到达与离家事件竞态。无轮询、无后台计时线程。</p>
+ * 离家事件时间记为断连锚点回拨 45 秒（{@link LeftHomeTimePolicy}，补偿出门等电梯的固定延后），
+ * 而不是回调迟到时刻。网络回调投递到主线程，与计时任务串行处理，避免到达与离家事件竞态。
+ * 无轮询、无后台计时线程。</p>
  *
  * <p>已知局限（设计接受，手动打卡兜底）：家内多 AP 异名 SSID 时，从家网切到其它
  * WiFi 会被当作家网断连而误判出门；探针拿不到 SSID 的机型（见
@@ -60,9 +61,9 @@ import com.wjh.wakewise.domain.WifiPrefs;
  *
  * <p>出门时刻精度边界（2026-12-25 真机对照）：WiFi 断连测的是"离开家网覆盖"，
  * 不是"跨出家门"——路由覆盖超出楼道时，人已出门而手机仍连着，记录晚于真实
- * 出门（实测约 +5~8 分钟；45 秒宽限不是该误差来源）。系统性偏晚对 PREP 比率
- * 学习的影响部分被收缩平滑吸收；需要精确的早晨点通知栏打卡（手动优先，
- * first-write-wins）。</p>
+ * 出门（实测约 +5~8 分钟）。2026-12-31 起在断连锚点上统一回拨 45 秒
+ * （{@link LeftHomeTimePolicy}，补偿等电梯等固定延后）。需要精确的早晨点通知栏
+ * 打卡（手动优先，first-write-wins）。</p>
  */
 public class DepartureTrackerService extends Service {
 
@@ -72,6 +73,9 @@ public class DepartureTrackerService extends Service {
     private static final long TIMEOUT_MILLIS = 90 * 60_000L;
     private static final String EVENT_USER_LEFT_HOME = "USER_LEFT_HOME";
     private static final String EVENT_USER_ARRIVED = "USER_ARRIVED";
+    /** 到达探针在 onAvailable 瞬间读到 null 时的短延时重试次数与间隔。 */
+    private static final int ARRIVAL_PROBE_RETRY_MAX = 3;
+    private static final long ARRIVAL_PROBE_RETRY_MILLIS = 3000L;
 
     private String planId;
     private DepartureStateMachine.State state = DepartureStateMachine.State.NOT_CONNECTED;
@@ -85,6 +89,17 @@ public class DepartureTrackerService extends Service {
     private ConnectivityManager.NetworkCallback departureCallback;
     /** 收摊后的回调护栏：stopSelf 到 onDestroy 之间迟到的事件不再改状态、不再上报。 */
     private boolean finished;
+    /** 到达探针短延时重试计数（成功/收摊归零）。 */
+    private int arrivalProbeRetry;
+    /**
+     * 目的地 SSID 缓存（启动时异步从 planId → 计划 → 闹钟读出）。
+     * <p><b>不能在主线程现查</b>：NetworkCallback / onStartCommand 都在主线程，
+     * 而 LocalAlarmStore 未开 allowMainThreadQueries——主线程查库会抛
+     * IllegalStateException 被 catch 成 null，导致 arrivalEnabled() 恒为 false：
+     * 到达判定永不执行、出门后回调被撤（2026-12-25 起 USER_ARRIVED 一直为 0 的根因）。</p>
+     */
+    private volatile String destinationSsid;
+    private volatile boolean destinationLoaded;
 
     /**
      * 静态便捷入口：关闹钟流程挂接点调用。planId 为空（本地兜底闹钟）直接跳过。
@@ -133,12 +148,21 @@ public class DepartureTrackerService extends Service {
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
         String fromIntent = intent == null ? null : intent.getStringExtra(AlarmReceiver.EXTRA_PLAN_ID);
+        boolean stickyRestart = false;
         if (fromIntent != null && !fromIntent.isEmpty()) {
             planId = fromIntent;
+            // 落盘：o-kill 后 START_STICKY 重建的 intent 为 null，新进程成员也已丢失，
+            // 必须从持久化恢复 planId（否则重建即 stopSelf，到达检测永远等不到）
+            DeparturePrefs.setPlanId(this, planId);
+        } else if (planId == null || planId.isEmpty()) {
+            planId = DeparturePrefs.getPlanId(this);
+            stickyRestart = planId != null && !planId.isEmpty();
         }
         // startForegroundService 契约：5 秒内必须升前台，即使 planId 为空也不能拖
         startForegroundQuietly();
         if (planId == null || planId.isEmpty()) {
+            AlarmDiagnostics.record(this, "departure_start", null, null,
+                    -1, System.currentTimeMillis(), "no_plan", "stopSelf");
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -146,10 +170,16 @@ public class DepartureTrackerService extends Service {
         initHomeSsidAndState();
         armTimeout();
         registerDepartureCallback();
+        AlarmDiagnostics.record(this, "departure_start", planId, null,
+                -1, System.currentTimeMillis(), "started",
+                "stickyRestart=" + stickyRestart + " state=" + state + " ssid="
+                        + CurrentSsidProbe.currentSsid(this));
+        // 目的地 SSID 异步预读（主线程不能查库）；读完回主线程补判一次到达
+        loadDestinationAsync();
         // 粘性重建：2026-12-25 真机实证 o-kill(4008) 会收走进程（到达窗口内），
-        // 到达侧样本随回调全丢。重建后 intent 为 null（planId 靠成员/新 intent 恢复），
-        // 幂等重装配 + eventId 去重兜底，多活 90 分钟的代价可接受；正常收摊路径
-        // 仍由 finishTracking/stopSelf 主动停，粘性不影响。
+        // 到达侧样本随回调全丢；planId 已从 DeparturePrefs 恢复，幂等重装配 +
+        // eventId 去重兜底。重建时可能已经连上公司 Wi-Fi（回调注册补发的
+        // onAvailable 也会再判一次，loadDestinationAsync 完成后也会补判）。
         return START_STICKY;
     }
 
@@ -226,6 +256,9 @@ public class DepartureTrackerService extends Service {
         lastLostAt = 0L;
         lastLostWallAt = 0L;
         finished = false;
+        arrivalProbeRetry = 0;
+        destinationSsid = null;
+        destinationLoaded = false;
     }
 
     // ------------------------------------------------------- 出门侧监听注册
@@ -256,9 +289,13 @@ public class DepartureTrackerService extends Service {
                 }
             };
             cm.registerNetworkCallback(request, departureCallback, handler);
+            AlarmDiagnostics.record(this, "departure_callback", planId, null,
+                    -1, System.currentTimeMillis(), "registered", "TRANSPORT_WIFI");
         } catch (Exception ignored) {
             departureCallback = null;
             // 监听注册失败（系统服务异常/OEM 拦截）：静默放弃，手动打卡兜底（红线）
+            AlarmDiagnostics.record(this, "departure_callback", planId, null,
+                    -1, System.currentTimeMillis(), "failed", "registerNetworkCallback");
             stopSelf();
         }
     }
@@ -268,6 +305,12 @@ public class DepartureTrackerService extends Service {
         if (finished) {
             return;
         }
+        AlarmDiagnostics.record(this, "departure_wifi_up", planId, null,
+                -1, System.currentTimeMillis(), "enter",
+                "ssid=" + CurrentSsidProbe.currentSsid(this)
+                        + " dest=" + destinationSsid
+                        + " loaded=" + destinationLoaded
+                        + " state=" + state);
         checkArrivalOnWifiUp();
         if (finished) {
             return; // 到达已收摊：不再驱动出门状态机
@@ -296,6 +339,8 @@ public class DepartureTrackerService extends Service {
         if (finished) {
             return;
         }
+        AlarmDiagnostics.record(this, "departure_wifi_lost", planId, null,
+                -1, System.currentTimeMillis(), "enter", "state=" + state);
         feed(DepartureStateMachine.Event.WIFI_LOST);
     }
 
@@ -313,21 +358,63 @@ public class DepartureTrackerService extends Service {
      * 同一模式（出门今晨已真机验证通过），少一条注册、少一类 OEM 差异。</p>
      */
     private boolean arrivalEnabled() {
-        return resolveAlarmDestSsid(planId) != null;
+        return destinationSsid != null && !destinationSsid.isBlank();
     }
 
-    /** 泛回调 onAvailable 时到达侧判定：当前 SSID == 目的地 → 到达收摊。 */
+    /**
+     * 后台线程预读目的地 SSID（planId → 计划 → 闹钟）→ 回主线程缓存并补判一次到达。
+     * 读失败按"未配置目的地"处理（红线：不影响出门侧）。
+     */
+    private void loadDestinationAsync() {
+        final String pid = planId;
+        destinationSsid = null;
+        destinationLoaded = false;
+        if (pid == null || pid.isEmpty()) {
+            destinationLoaded = true;
+            return;
+        }
+        com.wjh.wakewise.common.Async.run(() -> {
+            String ssid = resolveAlarmDestSsid(pid);
+            handler.post(() -> {
+                if (planId == null || !planId.equals(pid)) {
+                    return; // 计划已切换，丢弃陈旧结果
+                }
+                destinationSsid = ssid;
+                destinationLoaded = true;
+                AlarmDiagnostics.record(this, "departure_dest_loaded", planId, null,
+                        -1, System.currentTimeMillis(), ssid == null ? "none" : "ready",
+                        "dest=" + ssid);
+                checkArrivalOnWifiUp();
+            });
+        });
+    }
+
+    /**
+     * 泛回调 onAvailable 时到达侧判定：当前 SSID == 目的地 → 到达收摊。
+     * onAvailable 触发的瞬间系统可能还没把当前网络切到新 Wi-Fi（探针读到 null）——
+     * 此时最多短延时重试 {@link #ARRIVAL_PROBE_RETRY_MAX} 次，避免一次性竞态漏判。
+     */
     private void checkArrivalOnWifiUp() {
         if (finished || !arrivalEnabled()) {
             return;
         }
         try {
+            String current = CurrentSsidProbe.currentSsid(this);
             boolean arrived = ArrivalSsidPolicy.isArrived(
-                    CurrentSsidProbe.currentSsid(this),
-                    resolveAlarmDestSsid(planId),
+                    current,
+                    destinationSsid,
                     WifiPrefs.getHomeSsid(this));
             if (arrived) {
+                arrivalProbeRetry = 0;
+                AlarmDiagnostics.record(this, "departure_arrival_check", planId, null,
+                        -1, System.currentTimeMillis(), "arrived", "ssid=" + current);
                 onArrivedAtWork();
+            } else if (current == null && arrivalProbeRetry < ARRIVAL_PROBE_RETRY_MAX) {
+                arrivalProbeRetry++;
+                AlarmDiagnostics.record(this, "departure_arrival_check", planId, null,
+                        -1, System.currentTimeMillis(), "retry",
+                        "attempt=" + arrivalProbeRetry + " ssid=null");
+                handler.postDelayed(this::checkArrivalOnWifiUp, ARRIVAL_PROBE_RETRY_MILLIS);
             }
         } catch (Exception ignored) {
             // 探针/读配置失败：本次不判，等下一次 onAvailable（红线：异常不影响出门侧）
@@ -380,6 +467,8 @@ public class DepartureTrackerService extends Service {
         }
         if (planId != null) {
             LocalEventReporter.report(this, planId, EVENT_USER_ARRIVED);
+            AlarmDiagnostics.record(this, "departure_arrived", planId, null,
+                    -1, System.currentTimeMillis(), "reported", "USER_ARRIVED");
         }
         finishTracking();
     }
@@ -393,11 +482,9 @@ public class DepartureTrackerService extends Service {
     private void feed(DepartureStateMachine.Event event) {
         long now = SystemClock.elapsedRealtime();
         long wallNow = System.currentTimeMillis();
-        boolean destinationConfirmsDeparture = event == DepartureStateMachine.Event.DESTINATION_REACHED
-                && state == DepartureStateMachine.State.LOST;
-        long leftHomeAt = lastLostWallAt == 0L
-                ? wallNow
-                : lastLostWallAt + (destinationConfirmsDeparture ? 0L : DepartureStateMachine.GRACE_MILLIS);
+        // 出门时刻 = 断连锚点回拨 45 秒（补偿出门等电梯/路由覆盖延后，见 LeftHomeTimePolicy）；
+        // 以前是「断连锚点 + 45 秒宽限期到点」，改后比旧记录早 90 秒
+        long leftHomeAt = LeftHomeTimePolicy.reportedLeftHomeAt(lastLostWallAt, wallNow);
         DepartureStateMachine.State prev = state;
         DepartureStateMachine.Result result =
                 DepartureStateMachine.evaluate(state, lastLostAt, event, now);
@@ -471,6 +558,8 @@ public class DepartureTrackerService extends Service {
             if (finished) {
                 return;
             }
+            AlarmDiagnostics.record(this, "departure_timeout", planId, null,
+                    -1, System.currentTimeMillis(), "timeout", "state=" + state);
             feed(DepartureStateMachine.Event.TIMEOUT_90MIN);
         };
         handler.postDelayed(timeoutTask, TIMEOUT_MILLIS);
@@ -482,6 +571,11 @@ public class DepartureTrackerService extends Service {
     private void finishTracking() {
         finished = true;
         removeTasks();
+        DeparturePrefs.clearPlanId(this);
+        AlarmDiagnostics.record(this, "departure_finish", planId, null,
+                -1, System.currentTimeMillis(), "stop",
+                "state=" + state + " leftHomeReported=" + (state
+                        == DepartureStateMachine.State.LEFT));
         stopSelf();
     }
 
