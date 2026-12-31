@@ -77,6 +77,7 @@ public final class CoreMappers {
         e.prepDurationMin = rule.getPrepDurationMin();
         e.commuteMinutes = rule.getCommuteMinutes();
         e.maxAdvanceMin = rule.getMaxAdvanceMin();
+        e.minAdjustMin = rule.getMinAdjustMin();
         e.maxDelayMin = rule.getMaxDelayMin();
         e.allowAutoDelay = rule.isAllowAutoDelay();
         e.automationLevel = rule.getAutomationLevel();
@@ -92,6 +93,7 @@ public final class CoreMappers {
         rule.setPrepDurationMin(e.prepDurationMin);
         rule.setCommuteMinutes(e.commuteMinutes);
         rule.setMaxAdvanceMin(e.maxAdvanceMin);
+        rule.setMinAdjustMin(e.minAdjustMin);
         rule.setMaxDelayMin(e.maxDelayMin);
         rule.setAllowAutoDelay(e.allowAutoDelay);
         rule.setAutomationLevel(e.automationLevel);

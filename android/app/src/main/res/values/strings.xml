@@ -105,9 +105,13 @@
     <string name="destination_empty">未选择 · 点此选点</string>
     <string name="destination_tap_hint">地图选点或搜索，不选则不估算通勤</string>
     <string name="label_dest_wifi">目的地 WiFi（可选，到公司自动记录到达）</string>
+    <string name="dest_wifi_empty">未设置 · 点此选择</string>
+    <string name="dest_wifi_tap_hint">到公司连上此 WiFi 时自动记录到达</string>
     <string name="label_prep">准备时长（分钟）</string>
     <string name="label_commute">通勤时长（分钟）</string>
     <string name="label_max_advance">最大提前（分钟）</string>
+    <string name="label_min_adjust">起调门槛（分钟）</string>
+    <string name="helper_min_adjust">两个阈值的说明：最大提前 = AI 最多提前多少分钟；起调门槛 = 无雨时提前量不足此值不调整（0 = 有调整就执行）。下雨时不受门槛限制。</string>
     <string name="label_automation">自动化等级</string>
     <string name="label_days">重复</string>
     <string name="chip_workday">工作日</string>
@@ -216,6 +220,13 @@
     <string name="settings_map_sdk_title">高德地图 SDK · 地图选点</string>
     <string name="settings_map_sdk_hint">高德 Android 地图 Key（绑定包名 + SHA1）</string>
     <string name="settings_map_sdk_note">不配置则“选择位置”回落文字搜索选点</string>
+
+    <string name="settings_wecom_title">企业微信打卡 · 到达校准</string>
+    <string name="settings_wecom_note">用上班打卡时间作到达时间（通勤校准）；需管理员建自建应用并开打卡数据权限</string>
+    <string name="settings_wecom_corpid_hint">企业ID（corpid）</string>
+    <string name="settings_wecom_secret_hint">应用 Secret</string>
+    <string name="settings_wecom_userid_hint">你的 userid（通讯录账号）</string>
+    <string name="settings_wecom_partial">三项（企业ID / Secret / userid）需同时填写</string>
 
     <!-- 地图选点页 -->
     <string name="map_picker_title">选择位置</string>

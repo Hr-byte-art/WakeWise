@@ -16,6 +16,7 @@ import androidx.room.RoomDatabase;
  * version 12：新增高德实况天气快照表（live_weather_snapshot，30 分钟 TTL）。
  * version 13：alarms 新增 holidayAware 列 + 新增 holiday_cache 节假日缓存表。
  * version 14：天气快照新增晨间气温区间两列（最低/最高气温）。
+ * version 15：闹钟规则新增 minAdjustMin（计划变化成本阈值）列。
  * v13 起对加列/加表类变更用显式 Migration（非破坏，保用户已布防闹钟）；
  * Migration 之外的失败仍回落破坏兜底。
  */
@@ -32,7 +33,7 @@ import androidx.room.RoomDatabase;
         com.wjh.wakewise.data.local.WardrobeEntities.OutfitFeedbackEntity.class,
         com.wjh.wakewise.data.local.LiveWeatherSnapshotEntity.class,
         com.wjh.wakewise.data.local.HolidayCacheEntity.class},
-        version = 14, exportSchema = false)
+        version = 15, exportSchema = false)
 public abstract class LocalAlarmStore extends RoomDatabase {
 
     private static volatile LocalAlarmStore instance;
@@ -86,13 +87,22 @@ public abstract class LocalAlarmStore extends RoomDatabase {
                 }
             };
 
+    /** v14→v15：alarm_rules 加 minAdjustMin 列（非破坏；旧行回落默认 10 分钟）。 */
+    static final androidx.room.migration.Migration MIGRATION_14_15 =
+            new androidx.room.migration.Migration(14, 15) {
+                @Override
+                public void migrate(@androidx.annotation.NonNull androidx.sqlite.db.SupportSQLiteDatabase db) {
+                    db.execSQL("ALTER TABLE alarm_rules ADD COLUMN minAdjustMin INTEGER NOT NULL DEFAULT 10");
+                }
+            };
+
     public static LocalAlarmStore get(Context context) {
         if (instance == null) {
             synchronized (LocalAlarmStore.class) {
                 if (instance == null) {
                     instance = Room.databaseBuilder(context.getApplicationContext(),
                                     LocalAlarmStore.class, "wakewise.db")
-                            .addMigrations(MIGRATION_12_13, MIGRATION_13_14)
+                            .addMigrations(MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                             .fallbackToDestructiveMigration()
                             .build();
                 }

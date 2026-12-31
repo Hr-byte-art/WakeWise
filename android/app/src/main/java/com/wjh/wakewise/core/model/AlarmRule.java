@@ -15,6 +15,9 @@ public class AlarmRule {
 
     private int maxAdvanceMin = 30;
 
+    /** 计划变化成本阈值（分钟）：无雨时提前量低于此值不调整（保持原计划）。0 = 任何有效提前都执行。 */
+    private int minAdjustMin = 10;
+
     private int maxDelayMin = 10;
 
     private boolean allowAutoDelay = false;
@@ -35,6 +38,8 @@ public class AlarmRule {
     public void setCommuteMinutes(int commuteMinutes) { this.commuteMinutes = commuteMinutes; }
     public int getMaxAdvanceMin() { return maxAdvanceMin; }
     public void setMaxAdvanceMin(int maxAdvanceMin) { this.maxAdvanceMin = maxAdvanceMin; }
+    public int getMinAdjustMin() { return minAdjustMin; }
+    public void setMinAdjustMin(int minAdjustMin) { this.minAdjustMin = minAdjustMin; }
     public int getMaxDelayMin() { return maxDelayMin; }
     public void setMaxDelayMin(int maxDelayMin) { this.maxDelayMin = maxDelayMin; }
     public boolean isAllowAutoDelay() { return allowAutoDelay; }

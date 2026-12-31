@@ -63,6 +63,8 @@ public class MainActivity extends AppCompatActivity {
         com.wjh.wakewise.alarm.AlarmGuard.onAppOpen(this);
         com.wjh.wakewise.alarm.AlarmDiagnostics.record(this, "app_open_sync_enqueue", null, null,
                 -1, System.currentTimeMillis(), "attempt", "MainActivity.showMain");
+        // 企微打卡同步：凭据未配置时安静返回（每 3 小时周期拉当日打卡 → 到达校准）
+        com.wjh.wakewise.sync.AttendanceSyncWorker.enqueue(this);
         try {
             PlanSyncWorker.enqueue(this);
             com.wjh.wakewise.alarm.AlarmDiagnostics.record(this, "app_open_sync_enqueue", null, null,

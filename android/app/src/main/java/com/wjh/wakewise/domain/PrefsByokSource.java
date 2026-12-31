@@ -7,6 +7,7 @@ import androidx.security.crypto.EncryptedSharedPreferences;
 import androidx.security.crypto.MasterKey;
 
 import com.wjh.wakewise.core.ai.LlmEndpoint;
+import com.wjh.wakewise.core.attendance.WecomCredential;
 
 /**
  * ByokSource 端口的本地装配：凭据存 {@link EncryptedSharedPreferences}
@@ -121,6 +122,18 @@ public class PrefsByokSource implements OfflineDecisionOrchestrator.ByokSource {
         return key == null || key.isBlank() ? null : key.trim();
     }
 
+    /** 企业微信打卡三元组（BYOK）：corpid + secret + userid；任一缺失视为未配置。 */
+    public WecomCredential wecomCredential() {
+        boolean disabled = prefs.getBoolean("wecom_disabled", false);
+        if (disabled) {
+            return WecomCredential.off();
+        }
+        return WecomCredential.of(
+                prefs.getString("wecom_corpid", null),
+                prefs.getString("wecom_secret", null),
+                prefs.getString("wecom_userid", null));
+    }
+
     // ------------------------------------------------------------------ 设置页读写（供 UI 接线）
 
     public void saveLlm(String baseUrl, String apiKey, String model) {
@@ -163,5 +176,23 @@ public class PrefsByokSource implements OfflineDecisionOrchestrator.ByokSource {
 
     public void clearMapSdk() {
         prefs.edit().remove("map_sdk_key").remove("map_sdk_disabled").apply();
+    }
+
+    public void saveWecom(String corpid, String secret, String userid) {
+        prefs.edit()
+                .putString("wecom_corpid", corpid)
+                .putString("wecom_secret", secret)
+                .putString("wecom_userid", userid)
+                .putBoolean("wecom_disabled", false)
+                .apply();
+    }
+
+    public void disableWecom() {
+        prefs.edit().putBoolean("wecom_disabled", true).apply();
+    }
+
+    public void clearWecom() {
+        prefs.edit().remove("wecom_corpid").remove("wecom_secret")
+                .remove("wecom_userid").remove("wecom_disabled").apply();
     }
 }

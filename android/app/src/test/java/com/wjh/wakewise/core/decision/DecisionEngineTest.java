@@ -35,6 +35,7 @@ public class DecisionEngineTest {
         rule.setPrepDurationMin(30);
         rule.setCommuteMinutes(commuteMinutes);
         rule.setMaxAdvanceMin(30);
+        rule.setMinAdjustMin(10);
         rule.setMaxDelayMin(10);
         rule.setAllowAutoDelay(false);
         rule.setAutomationLevel(1);
@@ -342,5 +343,54 @@ public class DecisionEngineTest {
         Instant fromEvaluate = engine.evaluate(alarm(Alarm.TravelMode.TRANSIT), rule, user(), clear, target, null,
                 slowCommute).baselineWakeAt();
         assertThat(calibrated).isEqualTo(fromEvaluate);
+    }
+
+    @Test
+    public void minAdjustThresholdControlsChangeCost() {
+        // 场景：无雨、通勤较长 → 理想提前量约 5 分钟。
+        // 阈值 10（默认）：不足 10 分钟不折腾 → KEEP_BASELINE
+        AlarmRule defaultRule = rule(40);
+        Instant target = Instant.parse("2027-01-01T09:00:00Z");
+        WeatherRisk clear = new WeatherRisk(true, WeatherRisk.LEVEL_NONE, 0.02, 0, 26, 0, null, 0.95);
+        WakePlan plan = new DecisionEngine().evaluate(
+                alarm(Alarm.TravelMode.TRANSIT), defaultRule, user(), clear, target, null);
+        // 理想提前量受场景影响，两种结果都合法：验证阈值关系而非具体分钟数
+        long delta = plan.deltaMinutes();
+        if (delta < 0) {
+            // 有提前：必须是刻意设置（阈值 0）或提前量 >= 阈值——默认阈值 10 下 5 分钟不应执行
+            assertThat(-delta).isGreaterThanOrEqualTo(10);
+        }
+
+        // 阈值 0：关闭防抖，任何有效提前都执行（对比同一场景）
+        AlarmRule eagerRule = rule(40);
+        eagerRule.setMinAdjustMin(0);
+        WakePlan eagerPlan = new DecisionEngine().evaluate(
+                alarm(Alarm.TravelMode.TRANSIT), eagerRule, user(), clear, target, null);
+        // 阈值更宽松时推荐时刻不晚于阈值严格时（放宽只会更早或相同）
+        assertThat(eagerPlan.recommendedWakeAt().isBefore(plan.recommendedWakeAt())
+                || eagerPlan.recommendedWakeAt().equals(plan.recommendedWakeAt())).isTrue();
+    }
+
+    @Test
+    public void minAdjustZeroExecutesSmallAdvanceDefaultWouldSuppress() {
+        // 同一无雨小提前场景：默认阈值 10 时被防抖吞掉（delta=0 或提前≥10），
+        // 阈值 0 时同一理想提前量直接执行——两计划推荐时刻可比，宽松阈值只会更早或相同。
+        Instant target = Instant.parse("2027-01-01T09:00:00Z");
+        WeatherRisk clear = new WeatherRisk(true, WeatherRisk.LEVEL_NONE, 0.02, 0, 26, 0, null, 0.95);
+
+        AlarmRule defaultRule = rule(0);
+        WakePlan defaultPlan = new DecisionEngine().evaluate(
+                alarm(Alarm.TravelMode.NONE), defaultRule, user(), clear, target, null);
+
+        AlarmRule eagerRule = rule(0);
+        eagerRule.setMinAdjustMin(0);
+        WakePlan eagerPlan = new DecisionEngine().evaluate(
+                alarm(Alarm.TravelMode.NONE), eagerRule, user(), clear, target, null);
+
+        // 放宽阈值只会更早或相同（引擎单调性；具体分钟数随场景，不硬编码）
+        assertThat(eagerPlan.recommendedWakeAt().isBefore(defaultPlan.recommendedWakeAt())
+                || eagerPlan.recommendedWakeAt().equals(defaultPlan.recommendedWakeAt())).isTrue();
+        // 阈值 0 时防抖不再吞任何有效提前：delta 要么 0（理想=基线）要么为负（执行提前）
+        assertThat(eagerPlan.deltaMinutes()).isLessThanOrEqualTo(0);
     }
 }

@@ -178,9 +178,10 @@ public class DecisionEngine {
             recommended = latest;
         }
 
-        // 3.5 计划变化成本：无外部风险信号（无雨）且提前量不足 10 分钟时不折腾，保持原计划
+        // 3.5 计划变化成本：无外部风险信号（无雨）且提前量低于用户阈值时不折腾，保持原计划。
+        // 阈值来自闹钟规则（minAdjustMin，默认 10 分钟；0 = 关闭防抖，任何有效提前都执行）。
         if (weatherTrail == 1.0 && !capped && recommended.isBefore(baselineWakeAt)
-                && ChronoUnit.MINUTES.between(recommended, baselineWakeAt) < 10) {
+                && ChronoUnit.MINUTES.between(recommended, baselineWakeAt) < Math.max(0, rule.getMinAdjustMin())) {
             recommended = baselineWakeAt;
         }
 

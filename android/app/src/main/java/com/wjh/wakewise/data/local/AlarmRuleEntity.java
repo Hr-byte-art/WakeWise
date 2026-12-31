@@ -25,6 +25,9 @@ public class AlarmRuleEntity {
 
     public int maxAdvanceMin = 30;
 
+    /** 计划变化成本阈值（分钟）：无雨时提前量低于此值不调整；0 = 任何有效提前都执行。 */
+    public int minAdjustMin = 10;
+
     public int maxDelayMin = 10;
 
     public boolean allowAutoDelay = false;

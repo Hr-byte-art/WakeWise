@@ -144,8 +144,12 @@
 - [x] **客户端时钟偏差治理**：端侧从 OkHttp 响应 Date 头学习服务器偏移（EWMA 平滑、|偏差|>5min 丢弃、SharedPreferences 持久化、异常全静默）校正上报时刻，outbox 重放保留原始时刻；服务端纯函数消毒——空/非法兜底接收时刻（绝不拒收，保证 outbox 能排空）、夹取到 [计划创建−1min, now+2min] 并 log.warn 留痕（2026-10-29，后端 `6593cc8` + Android `c9ae1fd`，后端 78/78 绿 + assembleDebug 通过；运行时验证见第一节）
 - [x] **明确不做（决策记录，非待办）**：iOS、FCM 推送（国内不可靠且轮询+ACK 已够用）、多设备协同——避免误起炉灶
 
+- [ ] **企业微信打卡到达校准（2026-12-31 实装，待凭据验证）**：设置页新增「企业微信打卡 · 到达校准」BYOK 卡片（corpid + secret + userid，Keystore 加密），`AttendanceSyncWorker` 每 3 小时拉当日最早上班打卡 → 映射为当天已执行计划的 `USER_ARRIVED` 事件 → 通勤校准（COMMUTE_SHRINK_V1）。**需管理员建自建应用并开「打卡数据」权限**（凭据未配时安静回落 WiFi 到达检测，谁先来用谁）；钉钉/飞书走 `AttendanceEndpoint` 接口预留扩展。待有凭据后验证：打卡 → 当日计划 arrivedAt 补录 → behavior_learning COMMUTE 样本 ≥5 → 新计划 modelVersion 含 `+COMMUTE`。
+
 ## 三、已完成
 
+- [x] **极简风 UI 改版 + 客户端交互升级（2026-12-28~31，含 `f3a9cae` 与本提交）**：全站极简视觉（暖白画布/墨黑强调/1px 细线卡片/统一字体阶梯，DayNight→固定 Light）；首页英雄区 + 天气卡时间标注与晨间气温区间（v14 迁移）；地图选点页（高德 3D SDK，SDK Key BYOK，未配回落文字搜索）；闹钟编辑页目的地/目的地 WiFi 两卡片化；「我的」页城市 chip 改自动定位+逆地理（失败回落手输）；设置/记录/地图/衣橱统一圆形细线返回按钮；统计页数字列居中。真机各页截图归档 `docs/superpowers/mockups/device/`。
+- [x] **起调门槛（minAdjustMin）用户可调（2026-12-31）**：原写死的"无雨且提前 <10 分钟不折腾"防抖阈值改为闹钟规则字段（编辑页与「最大提前」并排输入 + 全宽说明行；v15 非破坏迁移，默认 10、0 = 有调整就执行），`DecisionEngine` 改读规则值；新增阈值单调性单测，401 项全绿。
 - [x] **晨间记录删除（清理脏样本并重算校准）**（2026-12-28，待提交/待装机）：属性"统计→晨间记录"卡片底部新增「删除」按钮（确认弹窗），删除后同步 `wake_history` 行 + 该 planId 的 `device_events` 流水，并立即重算 `WAKE_LATENCY` / `PREP_DURATION` / `COMMUTE_DURATION` 校准（含该闹钟分段；样本删光回退未校准/旧行清理）——用户此前反馈旧有问题数据无法删除、只能眼看它影响学习效果。TDD：OfflineDecisionOrchestratorTest 新增 4 例（延迟/准备/通勤分段重算与未知 plan 不改数据）；全量 385 测试 0 失败 + `assembleDebug` 通过。**待装机验证**：UI 删除按钮与删后列表/统计刷新。
 
 - [x] **重复日快捷 + 法定节假日感知 + 手动刷新**（2026-12-11，`1e70642`..`3f5fd28`）：编辑页重复区加"工作日/周末/每天"三枚快捷 Chip；"工作日"= 周一~五 + 法定节假日感知（内置 2026/2027 国办公告数据，`ChinaHolidayCalendar` 纯函数、排程可回放：假期当天跳过、调休补班周六日照响；超覆盖年份降级字面周一~五并在编辑页提示）；`Recurrence.nextOccurrence` 加 holidayAware 重载，排程 4 个调用点接入（`PlanSyncWorker` + 编排器三处，缓存 overrides 每次现读注入）；Room v12→v13 **非破坏迁移**（`alarms.holidayAware` 列 + `holiday_cache` 表）；编辑页"刷新节假日"手动在线刷新（数据源 NateScarlet/holiday-cn，口径校验拒绝半张表、失败零影响、整年覆盖写缓存）。**真机验证通过**：v12→v13 迁移保数据（原"上班"闹钟原样保留）、Chip 交互与手动改周几自动清 Chip、刷新真实网络落库 73 行（补班日全对）、旧数据回填为字面语义。**真机抓到并修复一个真 bug**：迁移 SQL 把 `dayType` 写成 NOT NULL 与实体不符导致启动崩（Room 表校验不一致）。全量 331 测试绿。设计/计划见 `docs/superpowers/specs|plans/2026-12-11-workday-shortcut-holiday*.md`。**遗留**：内置表只覆盖 2026/2027，每年 11 月国办发布次年安排后需随版本补数据；"周末"仍字面语义（不做节假日感知镜像）；后端 `DecisionService` 同款逻辑未同步（单机版优先）

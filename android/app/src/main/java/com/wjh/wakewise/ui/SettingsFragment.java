@@ -45,6 +45,9 @@ public class SettingsFragment extends Fragment {
         binding.btnMapSdkSave.setOnClickListener(v -> saveMapSdk());
         binding.btnMapSdkClear.setOnClickListener(v -> putService("MAPSDK", "clear"));
         binding.btnMapSdkDisable.setOnClickListener(v -> putService("MAPSDK", "disable"));
+        binding.btnWecomSave.setOnClickListener(v -> saveWecom());
+        binding.btnWecomClear.setOnClickListener(v -> putService("WECOM", "clear"));
+        binding.btnWecomDisable.setOnClickListener(v -> putService("WECOM", "disable"));
         // 本页经 replace() 进入无 backstack，系统返回键默认会直接退出 App——拦截回主界面
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(),
                 new OnBackPressedCallback(true) {
@@ -91,6 +94,17 @@ public class SettingsFragment extends Fragment {
             binding.btnMapSdkDisable.setText(R.string.settings_disabled_now);
             binding.btnMapSdkDisable.setEnabled(false);
         }
+        // 企微打卡：三元组完整 → 生效中；否则未启用或已禁用
+        boolean wecomActive = byok.wecomCredential().complete();
+        if (wecomActive) {
+            binding.txtWecomStatus.setText(getString(R.string.settings_source_label, "你的配置生效中"));
+            binding.btnWecomDisable.setText(R.string.settings_disable);
+            binding.btnWecomDisable.setEnabled(true);
+        } else {
+            binding.txtWecomStatus.setText(getString(R.string.settings_source_label, "未启用或已禁用"));
+            binding.btnWecomDisable.setText(R.string.settings_disabled_now);
+            binding.btnWecomDisable.setEnabled(false);
+        }
         // LLM：端点完整 → 你的配置生效中；否则未启用或已禁用
         LlmEndpoint llm = byok.llmEndpoint();
         if (llm.complete()) {
@@ -114,6 +128,17 @@ public class SettingsFragment extends Fragment {
             return;
         }
         putService("AMAP", "key:" + key);
+    }
+
+    private void saveWecom() {
+        String corpid = text(binding.inputWecomCorpid);
+        String secret = text(binding.inputWecomSecret);
+        String userid = text(binding.inputWecomUserid);
+        if (corpid.isEmpty() || secret.isEmpty() || userid.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.settings_wecom_partial, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        putService("WECOM", "wecom:" + corpid + "\u0000" + secret + "\u0000" + userid);
     }
 
     private void saveMapSdk() {
@@ -146,6 +171,8 @@ public class SettingsFragment extends Fragment {
                     byok.clearAmap();
                 } else if ("MAPSDK".equals(service)) {
                     byok.clearMapSdk();
+                } else if ("WECOM".equals(service)) {
+                    byok.clearWecom();
                 } else {
                     byok.clearLlm();
                 }
@@ -155,6 +182,8 @@ public class SettingsFragment extends Fragment {
                     byok.disableAmap();
                 } else if ("MAPSDK".equals(service)) {
                     byok.disableMapSdk();
+                } else if ("WECOM".equals(service)) {
+                    byok.disableWecom();
                 } else {
                     byok.disableLlm();
                 }
@@ -162,6 +191,10 @@ public class SettingsFragment extends Fragment {
                 byok.saveAmapKey(action.substring("key:".length()));
             } else if ("MAPSDK".equals(service)) {
                 byok.saveMapSdkKey(action.substring("key:".length()));
+            } else if ("WECOM".equals(service)) {
+                String[] parts = action.substring("wecom:".length()).split("\u0000", -1);
+                byok.saveWecom(parts[0], parts.length > 1 ? parts[1] : "",
+                        parts.length > 2 ? parts[2] : "");
             } else {
                 String[] parts = action.substring("llm:".length()).split("\u0000", -1);
                 byok.saveLlm(parts[0], parts.length > 1 ? parts[1] : "",
@@ -178,6 +211,10 @@ public class SettingsFragment extends Fragment {
                     binding.inputAmapKey.setText("");
                 } else if ("MAPSDK".equals(service)) {
                     binding.inputMapSdkKey.setText("");
+                } else if ("WECOM".equals(service)) {
+                    binding.inputWecomCorpid.setText("");
+                    binding.inputWecomSecret.setText("");
+                    binding.inputWecomUserid.setText("");
                 } else {
                     binding.inputLlmBaseUrl.setText("");
                     binding.inputLlmApiKey.setText("");

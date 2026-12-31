@@ -60,6 +60,8 @@ public class AlarmEditFragment extends Fragment {
     private String selectedDestLat;
     /** 目的地名称（选点/日历导入/手动输入后回显；保存时取此处）。 */
     private String destinationLabel = "";
+    /** 目的地 WiFi SSID（卡片点选；空 = 未设置）。 */
+    private String destWifiSsid = "";
 
     /** 编辑已有闹钟：载入现有字段，保存时更新。 */
     public static AlarmEditFragment forEdit(String alarmId) {
@@ -98,6 +100,18 @@ public class AlarmEditFragment extends Fragment {
                 Toast.makeText(requireContext(),
                         "已选：" + name + " · 坐标已锁定", Toast.LENGTH_LONG).show();
             });
+
+    /** WiFi 卡片回显（空态用占位文案）。 */
+    private void renderDestWifi() {
+        if (binding == null) {
+            return;
+        }
+        boolean empty = destWifiSsid == null || destWifiSsid.isBlank();
+        binding.txtDestWifi.setText(empty
+                ? getString(R.string.dest_wifi_empty) : destWifiSsid);
+        binding.txtDestWifi.setTextColor(ContextCompat.getColor(requireContext(),
+                empty ? R.color.text_secondary : R.color.text_primary));
+    }
 
     /** 目的地卡片回显（空态用占位文案）。 */
     private void renderDestination() {
@@ -205,8 +219,10 @@ public class AlarmEditFragment extends Fragment {
                 }
                 new AlertDialog.Builder(requireContext())
                         .setTitle(R.string.label_dest_wifi)
-                        .setItems(labels.toArray(new String[0]), (d, which) ->
-                                binding.inputDestWifi.setText(values.get(which)))
+                        .setItems(labels.toArray(new String[0]), (d, which) -> {
+                            destWifiSsid = values.get(which);
+                            renderDestWifi();
+                        })
                         .setNegativeButton(android.R.string.cancel, null)
                         .show();
             });
@@ -257,7 +273,8 @@ public class AlarmEditFragment extends Fragment {
         binding.btnPreview.setOnClickListener(v -> preview());
         binding.btnPickDestination.setOnClickListener(v -> pickDestination());
         renderDestination();
-        binding.layoutDestWifi.setEndIconOnClickListener(v -> pickDestWifi());
+        binding.rowDestWifi.setOnClickListener(v -> pickDestWifi());
+        renderDestWifi();
         if (getArguments() != null) {
             editingAlarmId = getArguments().getString("editingAlarmId");
         }
@@ -408,9 +425,8 @@ public class AlarmEditFragment extends Fragment {
                     }
                     selectedDestLng = entity.destLng;
                     selectedDestLat = entity.destLat;
-                    if (entity.destWifiSsid != null) {
-                        binding.inputDestWifi.setText(entity.destWifiSsid);
-                    }
+                    destWifiSsid = entity.destWifiSsid == null ? "" : entity.destWifiSsid;
+                    renderDestWifi();
                     if (entity.travelMode != null) {
                         for (int i = 0; i < TRAVEL_MODE_CODES.length; i++) {
                             if (TRAVEL_MODE_CODES[i].equals(entity.travelMode)) {
@@ -423,6 +439,7 @@ public class AlarmEditFragment extends Fragment {
                         binding.inputPrep.setText(String.valueOf(ruleEntity.prepDurationMin));
                         binding.inputCommute.setText(String.valueOf(ruleEntity.commuteMinutes));
                         binding.inputMaxAdvance.setText(String.valueOf(ruleEntity.maxAdvanceMin));
+                        binding.inputMinAdjust.setText(String.valueOf(ruleEntity.minAdjustMin));
                         for (int i = 0; i < AUTOMATION_LEVELS.length; i++) {
                             if (AUTOMATION_LEVELS[i] == ruleEntity.automationLevel) {
                                 binding.spinnerAutomation.setSelection(i, false);
@@ -632,6 +649,7 @@ public class AlarmEditFragment extends Fragment {
         int prep;
         int commute;
         int maxAdvance;
+        int minAdjust;
         int automationLevel;
 
         Alarm toCore() {
@@ -663,6 +681,7 @@ public class AlarmEditFragment extends Fragment {
             rule.setPrepDurationMin(prep);
             rule.setCommuteMinutes(commute);
             rule.setMaxAdvanceMin(maxAdvance);
+            rule.setMinAdjustMin(minAdjust);
             rule.setMaxDelayMin(10);
             rule.setAllowAutoDelay(false);
             rule.setAutomationLevel(automationLevel);
@@ -691,11 +710,13 @@ public class AlarmEditFragment extends Fragment {
         form.holidayAware = dayHolidayAware;
         form.destinationLabel = destinationLabel == null || destinationLabel.isBlank()
                 ? null : destinationLabel;
-        form.destWifiSsid = textOrNull(binding.inputDestWifi);
+        form.destWifiSsid = destWifiSsid == null || destWifiSsid.isBlank()
+                ? null : destWifiSsid;
         form.travelMode = TRAVEL_MODE_CODES[binding.spinnerMode.getSelectedItemPosition()];
         form.prep = parseInt(binding.inputPrep, 30);
         form.commute = parseInt(binding.inputCommute, 40);
         form.maxAdvance = parseInt(binding.inputMaxAdvance, 30);
+        form.minAdjust = Math.max(0, parseInt(binding.inputMinAdjust, 10));
         form.automationLevel = AUTOMATION_LEVELS[binding.spinnerAutomation.getSelectedItemPosition()];
         return form;
     }
@@ -834,11 +855,6 @@ public class AlarmEditFragment extends Fragment {
         } catch (Exception e) {
             return fallback;
         }
-    }
-
-    private String textOrNull(com.google.android.material.textfield.TextInputEditText edit) {
-        String value = edit.getText().toString().trim();
-        return value.isEmpty() ? null : value;
     }
 
     @Override
